@@ -726,6 +726,10 @@ export function ProjectPage() {
     const reply = await addReply(thread.id, body)
     setComments((all) => [...all, reply])
     notify()
+    await manuAnswers(thread, body)
+  }
+  /** When "@Manu" is in a new comment or reply, Manu AI thinks it through and replies in the thread. */
+  const manuAnswers = async (thread: Comment, body: string) => {
     if (!canEdit || !mentionsManu(body)) return
     setThinking((s) => new Set(s).add(thread.id))
     try {
@@ -759,6 +763,7 @@ export function ProjectPage() {
       const c = await addCommentAt(block.id, branchId, body, d)
       setComments((all) => [...all, c])
       notify()
+      void manuAnswers(c, body)
     },
     onResolve: async (c: Comment, resolved: boolean) => {
       await resolveComment(c.id, resolved)

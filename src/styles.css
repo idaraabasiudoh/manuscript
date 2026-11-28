@@ -1926,3 +1926,4 @@ a.res-title svg { color: var(--muted); }
 .mention-name { font-weight: 600; }
 .mention-hint { margin-left: auto; color: var(--muted); font-size: 11.5px; }
 .mention { font-weight: 600; color: var(--accent); }
+.comment-form:not(.in-margin) { position: relative; }

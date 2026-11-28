@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject, type SyntheticEvent } from 'react'
 import { ArrowUp, Check, MessageSquare, Sparkles, RotateCcw, Trash2, X } from 'lucide-react'
 import type { Comment } from '../lib/supabase'
 import { timeAgo } from '../lib/util'
@@ -57,6 +57,7 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
   const [error, setError] = useState('')
   const [showResolved, setShowResolved] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
+  const mention = useMentions(text, setText, input, people, canAskManu)
   const wide = useWide()
   const thread = useRef<HTMLElement>(null)
   const stack = useRef<HTMLDivElement>(null)
@@ -202,6 +203,7 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
 
   const form = (inMargin: boolean) => (
     <form className={`comment-form ${inMargin ? 'in-margin' : ''}`} onSubmit={submit} {...(inMargin ? place('draft') : {})}>
+      {mention.menu}
       {draft?.quote && !inMargin && (
         <div className="comment-quote draft">
           <span>{draft.quote}</span>
@@ -214,11 +216,13 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
         ref={input}
         value={text}
         onChange={(e) => setText(e.target.value)}
+        {...mention.props}
         onKeyDown={(e) => {
+          if (mention.keyDown(e)) return
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit(e)
           if (e.key === 'Escape' && inMargin) onClearDraft()
         }}
-        placeholder={draft?.quote ? 'Comment on this passage' : 'Add a comment'}
+        placeholder={`${draft?.quote ? 'Comment on this passage' : 'Add a comment'}${canAskManu ? ' (@ to mention)' : ''}`}
         rows={2}
       />
       {error && <p className="comment-error">{error}</p>}
@@ -288,48 +292,88 @@ export function withMentions(text: string, people: string[]) {
 }
 
 /**
- * The reply box under each comment: Enter sends, Shift+Enter adds a line. Typing "@" opens a picker
- * (Manu AI first, then the project's people); arrows move, Enter or Tab picks, Esc closes.
+ * "@" mentions for a comment textarea: typing "@" opens a picker (Manu AI first, then the project's
+ * people); arrows move, Enter or Tab picks, Esc closes. Spread `props` on the textarea, call `keyDown`
+ * first in its onKeyDown (true = the picker used the key), and render `menu` above it.
  */
-function ReplyBox({ onSend, canAskManu, people }: { onSend: (text: string) => Promise<void>; canAskManu: boolean; people: string[] }) {
-  const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+function useMentions(text: string, setText: (t: string) => void, ref: RefObject<HTMLTextAreaElement | null>, people: string[], canAskManu: boolean) {
   const [caret, setCaret] = useState(0)
   const [index, setIndex] = useState(0)
   const [dismissed, setDismissed] = useState<number | null>(null)
-  const ref = useRef<HTMLTextAreaElement>(null)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 140)}px`
-  }, [text])
-
   const at = mentionAt(text, caret)
-  const options: Mention[] = at && at.start !== dismissed
-    ? [
-        ...(canAskManu ? [{ label: 'Manu AI', insert: 'Manu', manu: true } as Mention] : []),
-        ...people.map((p): Mention => ({ label: p, insert: p })),
-      ].filter((o) => !at.query || o.label.toLowerCase().startsWith(at.query) || (o.manu && 'manu'.startsWith(at.query)))
-       .slice(0, 6)
-    : []
+  const options: Mention[] =
+    at && at.start !== dismissed
+      ? [...(canAskManu ? [{ label: 'Manu AI', insert: 'Manu', manu: true } as Mention] : []), ...people.map((p): Mention => ({ label: p, insert: p }))]
+          .filter((o) => !at.query || o.label.toLowerCase().startsWith(at.query) || (o.manu && 'manu'.startsWith(at.query)))
+          .slice(0, 6)
+      : []
   const open = options.length > 0
   useEffect(() => setIndex(0), [at?.query, at?.start])
 
   const pick = (o: Mention) => {
     if (!at) return
     const before = text.slice(0, at.start)
-    const after = text.slice(caret).replace(/^[\w.-]*/, '')
-    const next = `${before}@${o.insert} ${after.replace(/^ /, '')}`
+    const after = text.slice(caret).replace(/^[\w.-]*/, '').replace(/^ /, '')
     const pos = before.length + o.insert.length + 2
-    setText(next)
+    setText(`${before}@${o.insert} ${after}`)
     setCaret(pos)
     requestAnimationFrame(() => {
       ref.current?.focus()
       ref.current?.setSelectionRange(pos, pos)
     })
   }
+
+  const keyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!open) return false
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') setIndex((i) => (i + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length)
+    else if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey && !e.metaKey && !e.ctrlKey) pick(options[index] ?? options[0])
+    else if (e.key === 'Escape') setDismissed(at?.start ?? null)
+    else return false
+    e.preventDefault()
+    e.stopPropagation()
+    return true
+  }
+
+  const menu = open && (
+    <ul className="mention-menu" role="listbox" aria-label="Mention someone">
+      {options.map((o, i) => (
+        <li key={o.label} role="option" aria-selected={i === index}>
+          <button type="button" className={`mention-option ${i === index ? 'on' : ''}`} onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setIndex(i)} onClick={() => pick(o)}>
+            <span className={`mention-avatar ${o.manu ? 'manu' : ''}`} aria-hidden>
+              {o.manu ? <Sparkles size={12} /> : o.label.slice(0, 1).toUpperCase()}
+            </span>
+            <span className="mention-name">{o.label}</span>
+            {o.manu && <span className="mention-hint">Ask in this thread</span>}
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+
+  const props = {
+    onSelect: (e: SyntheticEvent<HTMLTextAreaElement>) => setCaret(e.currentTarget.selectionStart ?? 0),
+    onInput: (e: FormEvent<HTMLTextAreaElement>) => (setCaret(e.currentTarget.selectionStart ?? 0), setDismissed(null)),
+    onBlur: () => setDismissed(at?.start ?? null),
+    onFocus: () => setDismissed(null),
+    'aria-expanded': open,
+    'aria-autocomplete': 'list' as const,
+  }
+  return { menu, keyDown, props, reset: () => setCaret(0) }
+}
+
+/** The reply box under each comment: Enter sends, Shift+Enter adds a line, "@" mentions. */
+function ReplyBox({ onSend, canAskManu, people }: { onSend: (text: string) => Promise<void>; canAskManu: boolean; people: string[] }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const ref = useRef<HTMLTextAreaElement>(null)
+  const mention = useMentions(text, setText, ref, people, canAskManu)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`
+  }, [text])
 
   const send = async () => {
     const value = text.trim()
@@ -338,7 +382,7 @@ function ReplyBox({ onSend, canAskManu, people }: { onSend: (text: string) => Pr
     setError('')
     try {
       setText('')
-      setCaret(0)
+      mention.reset()
       await onSend(value)
     } catch (e) {
       setText(value)
@@ -350,54 +394,19 @@ function ReplyBox({ onSend, canAskManu, people }: { onSend: (text: string) => Pr
 
   return (
     <form className="comment-reply-box" onSubmit={(e) => (e.preventDefault(), send())}>
-      {open && (
-        <ul className="mention-menu" role="listbox" aria-label="Mention someone">
-          {options.map((o, i) => (
-            <li key={o.label} role="option" aria-selected={i === index}>
-              <button
-                type="button"
-                className={`mention-option ${i === index ? 'on' : ''}`}
-                onMouseDown={(e) => e.preventDefault()}
-                onMouseEnter={() => setIndex(i)}
-                onClick={() => pick(o)}
-              >
-                <span className={`mention-avatar ${o.manu ? 'manu' : ''}`} aria-hidden>
-                  {o.manu ? <Sparkles size={12} /> : o.label.slice(0, 1).toUpperCase()}
-                </span>
-                <span className="mention-name">{o.label}</span>
-                {o.manu && <span className="mention-hint">Ask in this thread</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      {mention.menu}
       <textarea
         ref={ref}
         rows={1}
         value={text}
-        onChange={(e) => (setText(e.target.value), setCaret(e.target.selectionStart ?? e.target.value.length), setDismissed(null))}
-        onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
-        onBlur={() => setDismissed(at?.start ?? null)}
-        onFocus={() => setDismissed(null)}
+        onChange={(e) => setText(e.target.value)}
+        {...mention.props}
         onKeyDown={(e) => {
-          if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-            e.preventDefault()
-            setIndex((i) => (i + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length)
-          } else if (open && (e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
-            e.preventDefault()
-            pick(options[index] ?? options[0])
-          } else if (open && e.key === 'Escape') {
-            e.preventDefault()
-            setDismissed(at?.start ?? null)
-          } else if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault()
-            send()
-          }
+          if (mention.keyDown(e)) return
+          if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), send())
         }}
         placeholder={canAskManu ? 'Reply, or type @ to mention' : 'Reply'}
         aria-label="Reply"
-        aria-expanded={open}
-        aria-autocomplete="list"
       />
       <button className="icon-btn xs" disabled={!text.trim() || busy} aria-label="Send reply" title="Send">
         <ArrowUp size={14} />
