@@ -28,6 +28,7 @@ import {
   type Comment,
   addCommentAt,
   addReply,
+  listPeople,
   askManuInThread,
   mentionsManu,
   createBranch,
@@ -153,12 +154,15 @@ export function ProjectPage() {
   }, [id, flash, authReady, uid])
 
   const [comments, setComments] = useState<Comment[]>([])
+  /** Who can be @-mentioned in replies. */
+  const [people, setPeople] = useState<string[]>([])
   const [branches, setBranches] = useState<Branch[]>([])
   /** Branches with unsaved edits keep their local version when others' changes arrive. */
   const branchDirty = useRef(new Map<string, Partial<Branch>>())
   const branchTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   const loadComments = useCallback(() => {
     listComments(id).then(setComments).catch(() => {})
+    listPeople(id).then(setPeople).catch(() => {})
     listBranches(id)
       .then((remote) => setBranches((cur) => remote.map((b) => (branchDirty.current.has(b.id) ? cur.find((c) => c.id === b.id) ?? b : b))))
       .catch(() => {})
@@ -744,6 +748,7 @@ export function ProjectPage() {
 
   const commentingFor = (block: Block) => ({
     onReply: replyTo,
+    people,
     thinking,
     canAskManu: canEdit,
     comments: comments.filter((c) => c.blockId === block.id),

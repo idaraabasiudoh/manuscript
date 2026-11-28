@@ -1906,3 +1906,23 @@ a.res-title svg { color: var(--muted); }
 .comment-reply-box .comment-error { flex-basis: 100%; }
 @media (prefers-reduced-motion: reduce) { .comment-reply.thinking .dots::after { animation: none; width: auto; } }
 .comment.jumpable:focus-within { transform: none; }
+
+/* @ mentions */
+.comment-reply-box { position: relative; }
+.mention-menu {
+  position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); z-index: 20; list-style: none; margin: 0; padding: 4px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow);
+}
+.mention-option {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px;
+  background: none; color: var(--text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
+}
+.mention-option.on { background: var(--bg); }
+.mention-avatar {
+  display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; flex: none;
+  background: var(--line); color: var(--text); font-size: 10.5px; font-weight: 600;
+}
+.mention-avatar.manu { background: var(--accent); color: #fff; }
+.mention-name { font-weight: 600; }
+.mention-hint { margin-left: auto; color: var(--muted); font-size: 11.5px; }
+.mention { font-weight: 600; color: var(--accent); }

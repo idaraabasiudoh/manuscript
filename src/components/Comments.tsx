@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
-import { ArrowUp, Check, MessageSquare, RotateCcw, Trash2, X } from 'lucide-react'
+import { ArrowUp, Check, MessageSquare, Sparkles, RotateCcw, Trash2, X } from 'lucide-react'
 import type { Comment } from '../lib/supabase'
 import { timeAgo } from '../lib/util'
 
@@ -27,6 +27,7 @@ type ThreadProps = {
   /** Threads where Manu AI is writing a reply. */
   thinking: Set<string>
   canAskManu: boolean
+  people: string[]
 }
 
 const WIDE = '(min-width: 1560px)'
@@ -50,7 +51,7 @@ function useWide() {
  * whole block, resolved ones and the box for a new block comment sit at the top. On narrow screens
  * it's one list under the block, in reading order.
  */
-export function CommentThread({ comments, draft, canComment, canResolve, isOwner, onAdd, onResolve, onDelete, onClose, onClearDraft, onJump, body, onReply, thinking, canAskManu }: ThreadProps) {
+export function CommentThread({ comments, draft, canComment, canResolve, isOwner, onAdd, onResolve, onDelete, onClose, onClearDraft, onJump, body, onReply, thinking, canAskManu, people }: ThreadProps) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -168,7 +169,7 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
         </span>
       </div>
       {c.quote && !margin && <blockquote className="comment-quote">{c.quote}</blockquote>}
-      <p className="comment-body">{c.body}</p>
+      <p className="comment-body">{withMentions(c.body, people)}</p>
       {(repliesOf(c).length > 0 || thinking.has(c.id)) && (
         <ul className="comment-replies">
           {repliesOf(c).map((r) => (
@@ -184,7 +185,7 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
                   </span>
                 )}
               </div>
-              <p className="comment-body">{r.body}</p>
+              <p className="comment-body">{withMentions(r.body, people)}</p>
             </li>
           ))}
           {thinking.has(c.id) && (
@@ -195,7 +196,7 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
           )}
         </ul>
       )}
-      {canComment && !c.resolved && <ReplyBox onSend={(text) => onReply(c, text)} canAskManu={canAskManu} />}
+      {canComment && !c.resolved && <ReplyBox onSend={(text) => onReply(c, text)} canAskManu={canAskManu} people={people} />}
     </li>
   )
 
@@ -264,11 +265,39 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
   )
 }
 
-/** The reply box under each comment: Enter sends, Shift+Enter adds a line. */
-function ReplyBox({ onSend, canAskManu }: { onSend: (text: string) => Promise<void>; canAskManu: boolean }) {
+type Mention = { label: string; insert: string; manu?: boolean }
+
+/** The "@word" being typed just before the cursor, if any. */
+function mentionAt(text: string, caret: number) {
+  const m = text.slice(0, caret).match(/(^|\s)@([\w.-]*)$/)
+  return m ? { start: caret - m[2].length - 1, query: m[2].toLowerCase() } : null
+}
+
+/** Comment text with @mentions marked, so they read as tags. */
+export function withMentions(text: string, people: string[]) {
+  const names = new Set(people.map((p) => p.toLowerCase()))
+  return text.split(/((?:^|(?<=\s))@[\w.-]+)/).map((part, i) => {
+    const name = part.startsWith('@') ? part.slice(1).toLowerCase() : ''
+    if (!name || !(name === 'manu' || names.has(name))) return part
+    return (
+      <span key={i} className={`mention ${name === 'manu' ? 'manu' : ''}`}>
+        {name === 'manu' ? '@Manu AI' : part}
+      </span>
+    )
+  })
+}
+
+/**
+ * The reply box under each comment: Enter sends, Shift+Enter adds a line. Typing "@" opens a picker
+ * (Manu AI first, then the project's people); arrows move, Enter or Tab picks, Esc closes.
+ */
+function ReplyBox({ onSend, canAskManu, people }: { onSend: (text: string) => Promise<void>; canAskManu: boolean; people: string[] }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [caret, setCaret] = useState(0)
+  const [index, setIndex] = useState(0)
+  const [dismissed, setDismissed] = useState<number | null>(null)
   const ref = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
     const el = ref.current
@@ -276,6 +305,32 @@ function ReplyBox({ onSend, canAskManu }: { onSend: (text: string) => Promise<vo
     el.style.height = 'auto'
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`
   }, [text])
+
+  const at = mentionAt(text, caret)
+  const options: Mention[] = at && at.start !== dismissed
+    ? [
+        ...(canAskManu ? [{ label: 'Manu AI', insert: 'Manu', manu: true } as Mention] : []),
+        ...people.map((p): Mention => ({ label: p, insert: p })),
+      ].filter((o) => !at.query || o.label.toLowerCase().startsWith(at.query) || (o.manu && 'manu'.startsWith(at.query)))
+       .slice(0, 6)
+    : []
+  const open = options.length > 0
+  useEffect(() => setIndex(0), [at?.query, at?.start])
+
+  const pick = (o: Mention) => {
+    if (!at) return
+    const before = text.slice(0, at.start)
+    const after = text.slice(caret).replace(/^[\w.-]*/, '')
+    const next = `${before}@${o.insert} ${after.replace(/^ /, '')}`
+    const pos = before.length + o.insert.length + 2
+    setText(next)
+    setCaret(pos)
+    requestAnimationFrame(() => {
+      ref.current?.focus()
+      ref.current?.setSelectionRange(pos, pos)
+    })
+  }
+
   const send = async () => {
     const value = text.trim()
     if (!value || busy) return
@@ -283,6 +338,7 @@ function ReplyBox({ onSend, canAskManu }: { onSend: (text: string) => Promise<vo
     setError('')
     try {
       setText('')
+      setCaret(0)
       await onSend(value)
     } catch (e) {
       setText(value)
@@ -291,18 +347,57 @@ function ReplyBox({ onSend, canAskManu }: { onSend: (text: string) => Promise<vo
       setBusy(false)
     }
   }
+
   return (
     <form className="comment-reply-box" onSubmit={(e) => (e.preventDefault(), send())}>
+      {open && (
+        <ul className="mention-menu" role="listbox" aria-label="Mention someone">
+          {options.map((o, i) => (
+            <li key={o.label} role="option" aria-selected={i === index}>
+              <button
+                type="button"
+                className={`mention-option ${i === index ? 'on' : ''}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setIndex(i)}
+                onClick={() => pick(o)}
+              >
+                <span className={`mention-avatar ${o.manu ? 'manu' : ''}`} aria-hidden>
+                  {o.manu ? <Sparkles size={12} /> : o.label.slice(0, 1).toUpperCase()}
+                </span>
+                <span className="mention-name">{o.label}</span>
+                {o.manu && <span className="mention-hint">Ask in this thread</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <textarea
         ref={ref}
         rows={1}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => (setText(e.target.value), setCaret(e.target.selectionStart ?? e.target.value.length), setDismissed(null))}
+        onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+        onBlur={() => setDismissed(at?.start ?? null)}
+        onFocus={() => setDismissed(null)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), send())
+          if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            e.preventDefault()
+            setIndex((i) => (i + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length)
+          } else if (open && (e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+            e.preventDefault()
+            pick(options[index] ?? options[0])
+          } else if (open && e.key === 'Escape') {
+            e.preventDefault()
+            setDismissed(at?.start ?? null)
+          } else if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault()
+            send()
+          }
         }}
-        placeholder={canAskManu ? 'Reply, or @Manu to ask Manu AI' : 'Reply'}
+        placeholder={canAskManu ? 'Reply, or type @ to mention' : 'Reply'}
         aria-label="Reply"
+        aria-expanded={open}
+        aria-autocomplete="list"
       />
       <button className="icon-btn xs" disabled={!text.trim() || busy} aria-label="Send reply" title="Send">
         <ArrowUp size={14} />

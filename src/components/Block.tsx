@@ -80,6 +80,8 @@ export type Commenting = {
   thinking: Set<string>
   /** Whether "@Manu" in a reply gets an answer (editors only). */
   canAskManu: boolean
+  /** Usernames for the @ picker. */
+  people: string[]
 }
 
 export function BlockView({ block, index, editing, reading, onEdit, onPatch, onDelete, onFocus, onAsk, onDragStart, onDragEnd, onMove, canMoveUp, canMoveDown, href, commenting, branching }: Props) {
@@ -108,9 +110,10 @@ export function BlockView({ block, index, editing, reading, onEdit, onPatch, onD
   const [pick, clearPick] = useSelectionComment(bodyRef, block.body, !isEditing && commenting.canComment)
   const viewComments = commenting.comments.filter((c) => (c.branchId ?? null) === (active?.id ?? null))
   const openComments = viewComments.filter((c) => !c.resolved && !c.parentId)
-  const threadOpen = threadChoice ?? (reading && openComments.length > 0)
-  // Switching between Read and Edit goes back to that mode's default.
-  useEffect(() => setThreadOpen(null), [reading])
+  // Comments show whenever the block isn't being edited (until closed); while editing, only on demand.
+  const threadOpen = threadChoice ?? (!isEditing && openComments.length > 0)
+  // Starting or stopping an edit goes back to that state's default.
+  useEffect(() => setThreadOpen(null), [isEditing])
   useCommentHighlights(bodyRef, block.id, isEditing ? [] : openComments.filter((c) => c.quote), block.body)
   const startComment = (d: CommentDraft | null) => {
     setDraft(d)
@@ -379,6 +382,7 @@ export function BlockView({ block, index, editing, reading, onEdit, onPatch, onD
           onReply={commenting.onReply}
           thinking={commenting.thinking}
           canAskManu={commenting.canAskManu}
+          people={commenting.people}
           onClose={() => (setThreadOpen(false), setDraft(null))}
           onClearDraft={() => setDraft(null)}
           body={bodyRef}

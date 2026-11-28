@@ -383,6 +383,9 @@ export const addCommentAt = (block: string, branch: string | null, body: string,
   rpc<Comment>('add_comment_at', {
     p_block: block, p_branch: branch, p_body: body, p_quote: a.quote, p_line: a.line, p_prefix: a.prefix ?? '', p_suffix: a.suffix ?? '', p_manu: manu,
   })
+/** Usernames that can be @-mentioned in this project's comments (not including you). */
+export const listPeople = (project: string) => rpc<{ username: string }[]>('project_people', { p_id: project }).then((r) => r.map((p) => p.username))
+
 export const addReply = (parent: string, body: string, manu = false) => rpc<Comment>('add_reply', { p_parent: parent, p_body: body, p_manu: manu })
 
 /** True when a reply mentions Manu AI with @ ("@Manu", "@manu ai"). */
