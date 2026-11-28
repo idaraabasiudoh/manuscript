@@ -368,6 +368,7 @@ export function BlockView({ block, index, editing, reading, onEdit, onPatch, onD
           onDelete={commenting.onDelete}
           onClose={() => (setThreadOpen(false), setDraft(null))}
           onClearDraft={() => setDraft(null)}
+          body={bodyRef}
           onJump={(c) => {
             const el = document.getElementById(`block-${block.id}`)
             if (el) jumpToComment(el, bodyRef.current, c)

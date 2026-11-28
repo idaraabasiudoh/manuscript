@@ -1716,8 +1716,26 @@ a.res-title svg { color: var(--muted); }
 }
 @media (min-width: 1560px) {
   /* Wide screens: the thread sits beside the block, in the margin. */
-  .comment-thread { position: absolute; top: 0; left: calc(100% + 20px); width: 280px; margin: 0; max-height: 70vh; overflow: auto; z-index: 4; }
+  .comment-thread { position: absolute; top: 0; left: calc(100% + 20px); width: 280px; margin: 0; z-index: 4; }
+  /* Each comment on a passage lines up with its line; the rest stack at the top in their own card. */
+  .comment-thread.aligned { padding: 0; border: 0; background: none; display: block; }
+  .comment-thread.aligned .comment-stack { padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+  .comment-margin { list-style: none; margin: 0; padding: 0; }
+  .comment-margin > .comment.in-margin, .comment-margin .comment-form.in-margin {
+    position: absolute; left: 0; right: 0; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
+    transition: top 0.18s ease, transform 0.15s;
+  }
+  .comment-margin .comment-form.in-margin { padding: 10px; border-radius: 12px; box-shadow: var(--shadow); }
+  /* A small tick on the left edge points back at the line. */
+  .comment-margin > .comment.in-margin::before {
+    content: ''; position: absolute; left: -7px; top: 14px; width: 12px; height: 2px; border-radius: 2px; background: #f5c84c;
+  }
 }
+@media (min-width: 1560px) and (prefers-reduced-motion: reduce) {
+  .comment-margin > .comment.in-margin, .comment-margin .comment-form.in-margin { transition: none; }
+}
+.comment-stack { display: grid; gap: 8px; }
+.comment-form-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .comment-thread-head { display: flex; align-items: center; gap: 6px; }
 .comment-thread-head button { margin-left: auto; }
 .comment-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -1845,9 +1863,9 @@ a.res-title svg { color: var(--muted); }
 
 /* ---- Jumping to a comment ------------------------------------------------------ */
 .comment.jumpable { cursor: pointer; transition: box-shadow 0.15s, transform 0.15s; }
-.comment.jumpable:hover { box-shadow: 0 0 0 1px #f5c84c inset; }
+.comment.jumpable:hover { transform: scale(1.02); }
 .comment.jumpable:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.comment.jumpable:active { transform: scale(0.99); }
+.comment.jumpable:active { transform: scale(1); }
 .comment-ping {
   position: fixed; z-index: 60; pointer-events: none; border-radius: 6px;
   background: color-mix(in srgb, #f5c84c 55%, transparent); box-shadow: 0 0 0 2px #f5c84c;
@@ -1872,7 +1890,6 @@ a.res-title svg { color: var(--muted); }
 
 /* Manu AI comments and comment proposals */
 .comment.by-manu .comment-head strong { color: var(--accent); }
-.comment.by-manu .comment-head strong::before { content: '✦ '; }
 .proposal-comment { padding: 4px 12px 10px; font-size: 13px; }
 .proposal-comment p { margin: 6px 0 0; white-space: pre-wrap; }
 .proposal-resolve { margin: 4px 0 10px; padding: 0 12px 0 30px; font-size: 13px; color: var(--muted, inherit); }

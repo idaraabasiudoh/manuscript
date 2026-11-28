@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { Check, MessageSquare, RotateCcw, Trash2, X } from 'lucide-react'
 import type { Comment } from '../lib/supabase'
 import { timeAgo } from '../lib/util'
@@ -21,15 +21,45 @@ type ThreadProps = {
   onClearDraft: () => void
   /** Scrolls to where the comment points and pulses it. */
   onJump: (c: Comment) => void
+  /** The block's text, for lining comments up with their passages. */
+  body: RefObject<HTMLElement | null>
 }
 
-/** A block's comments, shown beside the block on wide screens and under it on narrow ones. */
-export function CommentThread({ comments, draft, canComment, canResolve, isOwner, onAdd, onResolve, onDelete, onClose, onClearDraft, onJump }: ThreadProps) {
+const WIDE = '(min-width: 1560px)'
+const GAP = 8
+
+function useWide() {
+  const [wide, setWide] = useState(() => window.matchMedia?.(WIDE).matches ?? false)
+  useEffect(() => {
+    const mq = window.matchMedia?.(WIDE)
+    if (!mq) return
+    const on = () => setWide(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return wide
+}
+
+/**
+ * A block's comments. On wide screens the thread sits in the margin and each comment on a passage
+ * lines up with that passage (pushed down only when it would overlap the one above); comments on the
+ * whole block, resolved ones and the box for a new block comment sit at the top. On narrow screens
+ * it's one list under the block, in reading order.
+ */
+export function CommentThread({ comments, draft, canComment, canResolve, isOwner, onAdd, onResolve, onDelete, onClose, onClearDraft, onJump, body }: ThreadProps) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showResolved, setShowResolved] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
+  const wide = useWide()
+  const thread = useRef<HTMLElement>(null)
+  const stack = useRef<HTMLDivElement>(null)
+  const cards = useRef(new Map<string, HTMLElement>())
+  /** Where each passage starts (px from the top of the thread); missing = not found in the text. */
+  const [anchors, setAnchors] = useState<Record<string, number>>({})
+  const [tops, setTops] = useState<Record<string, number>>({})
+  const [tick, setTick] = useState(0)
 
   useEffect(() => {
     if (draft) input.current?.focus()
@@ -37,6 +67,54 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
 
   const open = comments.filter((c) => !c.resolved)
   const resolved = comments.filter((c) => c.resolved)
+  const draftKey = draft?.quote ? 'draft' : null
+
+  // Re-measure when the text or a card changes size, or the window does.
+  useEffect(() => {
+    if (!wide) return
+    const bump = () => setTick((t) => t + 1)
+    const ro = new ResizeObserver(bump)
+    if (body.current) ro.observe(body.current)
+    if (stack.current) ro.observe(stack.current)
+    cards.current.forEach((el) => ro.observe(el))
+    window.addEventListener('resize', bump)
+    return () => (ro.disconnect(), window.removeEventListener('resize', bump))
+  }, [wide, body, comments, draftKey])
+
+  // 1. Find each passage. 2. Lay the cards out from top to bottom without overlaps.
+  useLayoutEffect(() => {
+    if (!wide || !thread.current || !body.current) return
+    const origin = thread.current.getBoundingClientRect().top
+    const found: Record<string, number> = {}
+    const locate = (key: string, a: Anchor) => {
+      const r = a.quote ? findQuote(body.current!, a) : null
+      const rect = r?.getClientRects()[0] ?? r?.getBoundingClientRect()
+      if (rect) found[key] = rect.top - origin
+    }
+    for (const c of open) locate(c.id, c)
+    if (draft?.quote) locate('draft', draft)
+    if (!same(found, anchors)) return setAnchors(found)
+
+    let floor = (stack.current?.offsetHeight ?? 0) + GAP
+    const next: Record<string, number> = {}
+    for (const [key, y] of Object.entries(found).sort((a, b) => a[1] - b[1])) {
+      const top = Math.max(Math.round(y) - 10, floor)
+      next[key] = top
+      floor = top + (cards.current.get(key)?.offsetHeight ?? 80) + GAP
+    }
+    if (!same(next, tops)) setTops(next)
+  })
+  void tick
+
+  const anchored = wide ? open.filter((c) => c.id in anchors) : []
+  const loose = open.filter((c) => !anchored.includes(c))
+  if (!wide) loose.sort((a, b) => (a.line ?? -1) - (b.line ?? -1))
+  const draftInMargin = wide && !!draft?.quote && 'draft' in anchors
+  // The composer moves into the margin once its passage is found; keep the cursor in it.
+  useEffect(() => {
+    if (draft) input.current?.focus()
+  }, [draftInMargin])
+  const height = Math.max(0, ...Object.entries(tops).map(([k, t]) => t + (cards.current.get(k)?.offsetHeight ?? 0)))
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -54,10 +132,14 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
     }
   }
 
-  const item = (c: Comment) => (
+  const place = (key: string) =>
+    wide ? { ref: (el: HTMLElement | null) => void (el ? cards.current.set(key, el) : cards.current.delete(key)), style: { top: tops[key] ?? 0, visibility: key in tops ? undefined : ('hidden' as const) } } : {}
+
+  const item = (c: Comment, margin = false) => (
     <li
       key={c.id}
-      className={`comment jumpable ${c.resolved ? 'resolved' : ''} ${c.manu ? 'by-manu' : ''}`}
+      {...(margin ? place(c.id) : {})}
+      className={`comment jumpable ${c.resolved ? 'resolved' : ''} ${c.manu ? 'by-manu' : ''} ${margin ? 'in-margin' : ''}`}
       role="button"
       tabIndex={0}
       title={c.quote ? 'Show this passage' : 'Show the block'}
@@ -80,58 +162,79 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
           )}
         </span>
       </div>
-      {c.quote && <blockquote className="comment-quote">{c.quote}</blockquote>}
+      {c.quote && !margin && <blockquote className="comment-quote">{c.quote}</blockquote>}
       <p className="comment-body">{c.body}</p>
     </li>
   )
 
-  return (
-    <aside className="comment-thread" aria-label="Comments">
-      <header className="comment-thread-head">
-        <MessageSquare size={14} />
-        <strong>Comments</strong>
-        <button className="icon-btn xs" onClick={onClose} aria-label="Close comments" title="Close">
-          <X size={14} />
-        </button>
-      </header>
-      {open.length === 0 && !draft && <p className="comment-empty muted">No comments yet. Select some text in the block to comment on a line.</p>}
-      <ul className="comment-list">{open.map(item)}</ul>
-      {resolved.length > 0 && (
-        <>
-          <button className="comment-toggle" onClick={() => setShowResolved((s) => !s)}>
-            {showResolved ? 'Hide' : 'Show'} {resolved.length} resolved
+  const form = (inMargin: boolean) => (
+    <form className={`comment-form ${inMargin ? 'in-margin' : ''}`} onSubmit={submit} {...(inMargin ? place('draft') : {})}>
+      {draft?.quote && !inMargin && (
+        <div className="comment-quote draft">
+          <span>{draft.quote}</span>
+          <button type="button" className="icon-btn xs" onClick={onClearDraft} aria-label="Comment on the whole block instead">
+            <X size={12} />
           </button>
-          {showResolved && <ul className="comment-list">{resolved.map(item)}</ul>}
-        </>
+        </div>
       )}
-      {canComment ? (
-        <form className="comment-form" onSubmit={submit}>
-          {draft?.quote && (
-            <div className="comment-quote draft">
-              <span>{draft.quote}</span>
-              <button type="button" className="icon-btn xs" onClick={onClearDraft} aria-label="Comment on the whole block instead">
-                <X size={12} />
-              </button>
-            </div>
-          )}
-          <textarea
-            ref={input}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit(e)
-            }}
-            placeholder={draft?.quote ? 'Comment on this passage' : 'Add a comment'}
-            rows={2}
-          />
-          {error && <p className="comment-error">{error}</p>}
-          <button className="btn primary sm" disabled={!text.trim() || busy}>{busy ? 'Posting…' : 'Comment'}</button>
-        </form>
-      ) : (
-        <p className="comment-empty muted">Sign in to comment.</p>
+      <textarea
+        ref={input}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit(e)
+          if (e.key === 'Escape' && inMargin) onClearDraft()
+        }}
+        placeholder={draft?.quote ? 'Comment on this passage' : 'Add a comment'}
+        rows={2}
+      />
+      {error && <p className="comment-error">{error}</p>}
+      <div className="comment-form-actions">
+        {inMargin && (
+          <button type="button" className="btn ghost sm" onClick={onClearDraft}>
+            Cancel
+          </button>
+        )}
+        <button className="btn primary sm" disabled={!text.trim() || busy}>{busy ? 'Posting…' : 'Comment'}</button>
+      </div>
+    </form>
+  )
+
+  return (
+    <aside className={`comment-thread ${wide ? 'aligned' : ''}`} aria-label="Comments" ref={thread} style={wide ? { minHeight: height } : undefined}>
+      <div className="comment-stack" ref={stack}>
+        <header className="comment-thread-head">
+          <MessageSquare size={14} />
+          <strong>Comments</strong>
+          <button className="icon-btn xs" onClick={onClose} aria-label="Close comments" title="Close">
+            <X size={14} />
+          </button>
+        </header>
+        {open.length === 0 && !draft && <p className="comment-empty muted">No comments yet. Select some text in the block to comment on a line.</p>}
+        {loose.length > 0 && <ul className="comment-list">{loose.map((c) => item(c))}</ul>}
+        {resolved.length > 0 && (
+          <>
+            <button className="comment-toggle" onClick={() => setShowResolved((s) => !s)}>
+              {showResolved ? 'Hide' : 'Show'} {resolved.length} resolved
+            </button>
+            {showResolved && <ul className="comment-list">{resolved.map((c) => item(c))}</ul>}
+          </>
+        )}
+        {canComment ? !draftInMargin && form(false) : <p className="comment-empty muted">Sign in to comment.</p>}
+      </div>
+      {wide && (
+        <ul className="comment-margin">
+          {anchored.map((c) => item(c, true))}
+          {draftInMargin && canComment && <li key="draft" className="comment-draft-slot">{form(true)}</li>}
+        </ul>
       )}
     </aside>
   )
+}
+
+function same(a: Record<string, number>, b: Record<string, number>) {
+  const ka = Object.keys(a)
+  return ka.length === Object.keys(b).length && ka.every((k) => k in b && Math.abs(a[k] - b[k]) < 1)
 }
 
 /**
