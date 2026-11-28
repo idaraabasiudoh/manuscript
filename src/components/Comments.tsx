@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject, type SyntheticEvent } from 'react'
 import { ArrowUp, Check, MessageSquare, Sparkles, RotateCcw, Trash2, X } from 'lucide-react'
 import type { Comment } from '../lib/supabase'
@@ -28,22 +29,29 @@ type ThreadProps = {
   thinking: Set<string>
   canAskManu: boolean
   people: string[]
+  /** Phones: show only these comments (the ones on a tapped line); null = all. */
+  only?: string[] | null
+  onShowAll?: () => void
 }
 
 const WIDE = '(min-width: 1560px)'
+const PHONE = '(max-width: 640px)'
 const GAP = 8
 
-function useWide() {
-  const [wide, setWide] = useState(() => window.matchMedia?.(WIDE).matches ?? false)
+function useMedia(query: string) {
+  const [wide, setWide] = useState(() => window.matchMedia?.(query).matches ?? false)
   useEffect(() => {
-    const mq = window.matchMedia?.(WIDE)
+    const mq = window.matchMedia?.(query)
     if (!mq) return
     const on = () => setWide(mq.matches)
     mq.addEventListener('change', on)
     return () => mq.removeEventListener('change', on)
-  }, [])
+  }, [query])
   return wide
 }
+const useWide = () => useMedia(WIDE)
+/** Phones: comments open in a sheet over the page instead of under the block. */
+export const usePhone = () => useMedia(PHONE)
 
 /**
  * A block's comments. On wide screens the thread sits in the margin and each comment on a passage
@@ -51,7 +59,7 @@ function useWide() {
  * whole block, resolved ones and the box for a new block comment sit at the top. On narrow screens
  * it's one list under the block, in reading order.
  */
-export function CommentThread({ comments, draft, canComment, canResolve, isOwner, onAdd, onResolve, onDelete, onClose, onClearDraft, onJump, body, onReply, thinking, canAskManu, people }: ThreadProps) {
+export function CommentThread({ comments, draft, canComment, canResolve, isOwner, onAdd, onResolve, onDelete, onClose, onClearDraft, onJump, body, onReply, thinking, canAskManu, people, only = null, onShowAll }: ThreadProps) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -71,8 +79,10 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
     if (draft) input.current?.focus({ preventScroll: true })
   }, [draft])
 
-  const open = comments.filter((c) => !c.resolved && !c.parentId)
-  const resolved = comments.filter((c) => c.resolved && !c.parentId)
+  const phone = usePhone()
+  const allOpen = comments.filter((c) => !c.resolved && !c.parentId)
+  const open = phone && only ? allOpen.filter((c) => only.includes(c.id)) : allOpen
+  const resolved = phone && only ? [] : comments.filter((c) => c.resolved && !c.parentId)
   const repliesOf = (c: Comment) => comments.filter((r) => r.parentId === c.id)
   const draftKey = draft?.quote ? 'draft' : null
 
@@ -122,7 +132,7 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
   const [popTop, setPopTop] = useState<number | null>(null)
   useLayoutEffect(() => {
     const host = thread.current?.parentElement
-    const r = !wide && draft?.quote && body.current && host ? findQuote(body.current, draft) : null
+    const r = !wide && !phone && draft?.quote && body.current && host ? findQuote(body.current, draft) : null
     const rects = r ? [...r.getClientRects()] : []
     const next = rects.length && host ? Math.round(rects[rects.length - 1].bottom - host.getBoundingClientRect().top + 8) : null
     if (next !== popTop) setPopTop(next)
@@ -248,7 +258,7 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
     </form>
   )
 
-  return (
+  const panel = (
     <aside className={`comment-thread ${wide ? 'aligned' : ''}`} aria-label="Comments" ref={thread} style={wide ? { minHeight: height } : undefined}>
       <div className="comment-stack" ref={stack}>
         <header className="comment-thread-head">
@@ -268,7 +278,7 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
             {showResolved && <ul className="comment-list">{resolved.map((c) => item(c))}</ul>}
           </>
         )}
-        {canComment ? !draftInMargin && !draftPopped && form(false) : <p className="comment-empty muted">Sign in to comment.</p>}
+        {canComment ? !draftInMargin && !draftPopped && !(phone && only) && form(false) : <p className="comment-empty muted">Sign in to comment.</p>}
       </div>
       {draftPopped && canComment && (
         <div className="comment-pop" style={{ top: popTop! }}>
@@ -282,6 +292,22 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
         </ul>
       )}
     </aside>
+  )
+  if (!phone) return panel
+  // Phones have no room beside or under the text: the thread opens as a sheet over the page.
+  return createPortal(
+    <div className="comment-sheet-backdrop" onClick={onClose}>
+      <div className="comment-sheet" role="dialog" aria-modal="true" aria-label="Comments" onClick={(e) => e.stopPropagation()}>
+        <span className="comment-sheet-grip" aria-hidden />
+        {panel}
+        {only && allOpen.length > open.length && (
+          <button className="comment-toggle comment-sheet-all" onClick={onShowAll}>
+            Show all {allOpen.length} comments on this block
+          </button>
+        )}
+      </div>
+    </div>,
+    document.body,
   )
 }
 

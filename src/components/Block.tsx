@@ -4,7 +4,7 @@ import { BranchBanner, BranchBar, BranchBody, CompareDialog, ConfirmDialog, NewB
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { downloadUrl, isTextKind, publicUrl, unfurl, type Block, type BlockPatch, type LinkData, type ResourceItem, type Comment } from '../lib/supabase'
-import { CommentThread, jumpToComment, useCommentHighlights, useSelectionComment, type CommentDraft } from './Comments'
+import { CommentThread, findQuote, jumpToComment, usePhone, useCommentHighlights, useSelectionComment, type CommentDraft } from './Comments'
 import { KINDS, TEMPLATES } from '../lib/templates'
 import { formatBytes, pad, wordCount } from '../lib/util'
 import { ArrowUp, Check, Close, Download, External, Grip, KindIcon, Pencil, Plus, Spark, Trash } from './Icons'
@@ -111,11 +111,16 @@ export function BlockView({ block, index, editing, reading, onEdit, onPatch, onD
   const viewComments = commenting.comments.filter((c) => (c.branchId ?? null) === (active?.id ?? null))
   const openComments = viewComments.filter((c) => !c.resolved && !c.parentId)
   // Comments show whenever the block isn't being edited (until closed); while editing, only on demand.
-  const threadOpen = threadChoice ?? (!isEditing && openComments.length > 0)
+  const phone = usePhone()
+  /** Phones: the comments on the line that was tapped (null = all of the block's). */
+  const [only, setOnly] = useState<string[] | null>(null)
+  // Phones open comments on demand (a sheet); elsewhere they show whenever the block isn't being edited.
+  const threadOpen = threadChoice ?? (!isEditing && !phone && openComments.length > 0)
   // Starting or stopping an edit goes back to that state's default.
   useEffect(() => setThreadOpen(null), [isEditing])
   useCommentHighlights(bodyRef, block.id, isEditing ? [] : openComments.filter((c) => c.quote), block.body)
   const startComment = (d: CommentDraft | null) => {
+    setOnly(null)
     setDraft(d)
     setThreadOpen(true)
     clearPick()
@@ -257,7 +262,22 @@ export function BlockView({ block, index, editing, reading, onEdit, onPatch, onD
           onCompare={() => setComparing({ left: null, right: active.id })}
         />
       )}
-      <div className="block-body" ref={bodyRef}>
+      <div
+        className="block-body"
+        ref={bodyRef}
+        onClick={(e) => {
+          // Phones: tapping a commented line opens its comments.
+          if (!phone || isEditing || !bodyRef.current || !window.getSelection()?.isCollapsed) return
+          const hit = openComments.filter((c) => {
+            const r = c.quote ? findQuote(bodyRef.current!, c) : null
+            return r && [...r.getClientRects()].some((b) => e.clientX >= b.left - 4 && e.clientX <= b.right + 4 && e.clientY >= b.top - 4 && e.clientY <= b.bottom + 4)
+          })
+          if (!hit.length) return
+          setOnly(hit.map((c) => c.id))
+          setDraft(null)
+          setThreadOpen(true)
+        }}
+      >
         {pick && (
           <span className="comment-pick" style={{ left: Math.max(0, pick.x - 16), top: Math.max(0, pick.y - 40) }} onPointerDown={(e) => e.preventDefault()}>
             <button onClick={() => startComment({ quote: pick.quote, line: pick.line, prefix: pick.prefix, suffix: pick.suffix })}>
@@ -383,7 +403,9 @@ export function BlockView({ block, index, editing, reading, onEdit, onPatch, onD
           thinking={commenting.thinking}
           canAskManu={commenting.canAskManu}
           people={commenting.people}
-          onClose={() => (setThreadOpen(false), setDraft(null))}
+          only={only}
+          onShowAll={() => setOnly(null)}
+          onClose={() => (setThreadOpen(false), setDraft(null), setOnly(null))}
           onClearDraft={() => setDraft(null)}
           body={bodyRef}
           onJump={(c) => {

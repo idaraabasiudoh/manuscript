@@ -1930,3 +1930,16 @@ a.res-title svg { color: var(--muted); }
 /* Narrow screens: the composer for a selected line opens right under it. */
 .comment-pop { position: absolute; left: 12px; right: 12px; z-index: 6; }
 .comment-pop .comment-form.in-margin { padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
+
+/* Phones: comments open in a sheet over the page */
+.comment-sheet-backdrop { position: fixed; inset: 0; z-index: 60; background: rgb(0 0 0 / 32%); display: flex; align-items: flex-end; animation: sheet-fade 0.18s ease; }
+.comment-sheet {
+  width: 100%; max-height: 78dvh; overflow: auto; overscroll-behavior: contain; padding: 6px 12px calc(14px + env(safe-area-inset-bottom));
+  border-radius: 20px 20px 0 0; background: var(--surface); box-shadow: var(--shadow); animation: sheet-up 0.22s ease;
+}
+.comment-sheet .comment-thread { margin: 0; padding: 6px 0 0; border: 0; background: none; }
+.comment-sheet-grip { display: block; width: 38px; height: 4px; margin: 4px auto 6px; border-radius: 4px; background: var(--line); }
+.comment-sheet-all { margin-top: 10px; }
+@keyframes sheet-up { from { transform: translateY(24px); opacity: 0.6; } }
+@keyframes sheet-fade { from { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .comment-sheet, .comment-sheet-backdrop { animation: none; } }
