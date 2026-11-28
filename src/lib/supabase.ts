@@ -166,7 +166,16 @@ export const unfurl = (url: string) => invoke<LinkData>('unfurl', { url })
 
 /** One change Manu AI proposes. Applied by the browser only after the writer accepts it. */
 export type ChatOp = {
-  action: 'create' | 'update' | 'branch'
+  action: 'create' | 'update' | 'branch' | 'edit_branch' | 'comment' | 'resolve'
+  /** edit_branch / comment: the branch (and its name, for the preview) */
+  branch_id?: string
+  branch_name?: string
+  /** comment */
+  quote?: string
+  note?: string
+  /** resolve: the comments and a short excerpt of each, for the preview */
+  comment_ids?: string[]
+  notes?: string[]
   kind: BlockKind
   /** branch: the version's name and where it starts (drama element id, or paragraph number from 1) */
   name?: string
@@ -186,11 +195,21 @@ export type ChatMessage = { role: 'user' | 'assistant'; content: string; proposa
 
 export type ChatProgress = { text: string; steps: string[] }
 
+function describeOp(o: ChatOp) {
+  switch (o.action) {
+    case 'branch': return `branch “${o.name}” of “${o.title ?? ''}”`
+    case 'edit_branch': return `edit branch “${o.branch_name}” of “${o.title ?? ''}”`
+    case 'comment': return `comment on “${o.title ?? ''}”${o.quote ? ` at “${o.quote.slice(0, 40)}”` : ''}`
+    case 'resolve': return `resolve ${o.comment_ids?.length ?? 0} comment(s) on “${o.title ?? ''}”`
+    default: return `${o.action} ${o.kind} “${o.title ?? ''}”`
+  }
+}
+
 /** What the model is told about a past message: its text plus what became of any proposed change. */
 function forModel(m: ChatMessage) {
   if (m.question) return `${m.content}\n\n[Asked the writer: ${m.question.question} Options: ${m.question.options.join(' / ')}]`.trim()
   if (!m.proposal) return m.content
-  const what = m.proposal.ops.map((o) => (o.action === 'branch' ? `branch “${o.name}” of “${o.title ?? ''}”` : `${o.action} ${o.kind} “${o.title ?? ''}”`)).join('; ')
+  const what = m.proposal.ops.map(describeOp).join('; ')
   const outcome = { applied: 'The writer accepted and it was applied', declined: 'The writer declined it', pending: 'The writer hasn’t answered yet' }[m.proposal.status]
   return `${m.content}\n\n[Proposed change: ${what}. ${outcome}.]`.trim()
 }
@@ -203,11 +222,12 @@ export async function chat(
   onProgress: (p: ChatProgress) => void,
   signal?: AbortSignal,
   skill?: string,
+  branch?: string,
 ): Promise<{ text: string; steps: string[]; ops?: ChatOp[]; question?: ChatQuestion; error?: string }> {
   const res = await fetch(`${SUPABASE_URL}/functions/v1/chat`, {
     method: 'POST',
     headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${await bearer()}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ project, messages: messages.map((m) => ({ role: m.role, content: forModel(m) })), focus, skill }),
+    body: JSON.stringify({ project, messages: messages.map((m) => ({ role: m.role, content: forModel(m) })), focus, skill, branch }),
     signal,
   })
   if (!res.ok || !res.body) {
@@ -343,12 +363,16 @@ export type Comment = {
   resolved: boolean
   created: string
   mine: boolean
+  /** written by Manu AI (accepted by a writer) */
+  manu?: boolean
   authorName: string
 }
 
 export const listComments = (project: string) => rpc<Comment[]>('list_comments', { p_id: project })
 export const addComment = (block: string, body: string, quote = '', line: number | null = null) =>
   rpc<Comment>('add_comment', { p_block: block, p_body: body, p_quote: quote, p_line: line })
+export const addManuComment = (block: string, branch: string | null, body: string, quote = '') =>
+  rpc<Comment>('add_manu_comment', { p_block: block, p_branch: branch, p_body: body, p_quote: quote, p_line: null })
 export const resolveComment = (id: string, resolved: boolean) => rpc<void>('resolve_comment', { p_id: id, p_resolved: resolved })
 export const removeComment = (id: string) => rpc<void>('delete_comment', { p_id: id })
 

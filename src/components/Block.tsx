@@ -44,6 +44,8 @@ export type Branching = {
   onTail: (branch: Branch, tail: Script | string) => void
   onRename: (branch: Branch, name: string) => void
   onDelete: (branch: Branch) => Promise<void>
+  /** Tells the page which version of the block is on screen (null = Main), so Manu knows. */
+  onView: (branchId: string | null) => void
   /** Puts the branch into Main; returns the branch that now holds Main's old version. */
   onUse: (branch: Branch) => Promise<Branch | undefined>
 }
@@ -89,6 +91,7 @@ export function BlockView({ block, index, editing, reading, onEdit, onPatch, onD
   const branchable = canBranch(block) && !reading
   const branches = branching.branches
   const active = branches.find((b) => b.id === activeId) ?? null
+  useEffect(() => branching.onView(active?.id ?? null), [active?.id])
   const selectBranch = (id: string | null) => {
     if (isEditing) onEdit(false)
     setActiveId(id)

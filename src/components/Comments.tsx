@@ -54,7 +54,7 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
   const item = (c: Comment) => (
     <li
       key={c.id}
-      className={`comment jumpable ${c.resolved ? 'resolved' : ''}`}
+      className={`comment jumpable ${c.resolved ? 'resolved' : ''} ${c.manu ? 'by-manu' : ''}`}
       role="button"
       tabIndex={0}
       title={c.quote ? 'Show this passage' : 'Show the block'}

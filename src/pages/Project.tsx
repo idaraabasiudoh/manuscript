@@ -28,6 +28,7 @@ import {
   type Comment,
   addComment,
   addBranchComment,
+  addManuComment,
   createBranch,
   deleteBranch,
   listBranches,
@@ -35,6 +36,7 @@ import {
   listComments,
   removeComment,
   resolveComment,
+  type BranchPatch,
   type Project,
 } from '../lib/supabase'
 import { audioMeta } from '../lib/audio'
@@ -66,6 +68,8 @@ export function ProjectPage() {
   const [editing, setEditing] = useState<Set<string>>(new Set())
   const [reading, setReading] = useState(false)
   const [focusId, setFocusId] = useState<string>()
+  /** Which branch each block is showing (missing/null = Main). */
+  const [viewing, setViewing] = useState<Record<string, string | null>>({})
   const [adding, setAdding] = useState<{ kind: BlockKind; position: number; record?: boolean } | null>(null)
   const [drop, setDrop] = useState<{ index: number; kind: DropKind } | null>(null)
   const [dragId, setDragId] = useState<string>()
@@ -541,6 +545,34 @@ export function ProjectPage() {
       } else if (op.body !== undefined) content.body = op.body
       if (op.title !== undefined) content.title = op.title
 
+      if (op.action === 'comment' && existing) {
+        const c = await addManuComment(existing.id, op.branch_id ?? null, op.note ?? '', op.quote ?? '')
+        setComments((all) => [...all, c])
+        last = existing
+        continue
+      }
+      if (op.action === 'resolve') {
+        for (const cid of op.comment_ids ?? []) await resolveComment(cid, true)
+        setComments((all) => all.map((x) => (op.comment_ids?.includes(x.id) ? { ...x, resolved: true } : x)))
+        if (existing) last = existing
+        continue
+      }
+      if (op.action === 'edit_branch' && existing && op.branch_id) {
+        const current = branches.find((b) => b.id === op.branch_id)
+        if (!current) throw new Error('That branch no longer exists')
+        await flushBranch(current.id)
+        const patch: BranchPatch = {}
+        if (op.name) patch.name = op.name
+        if (op.script !== undefined && current.script) {
+          const main = isScript(existing.data.script) ? existing.data.script : null
+          const tail = normalizeScript({ ...(op.script as object), meta: main?.meta ?? {} }, main ? { ...main, cast: [...main.cast, ...current.script.cast] } : undefined)
+          patch.script = { cast: tail.cast, elements: tail.elements }
+        } else if (op.body !== undefined) patch.body = op.body
+        const b = await saveBranch(current.id, patch)
+        setBranches((all) => all.map((x) => (x.id === b.id ? b : x)))
+        last = existing
+        continue
+      }
       if (op.action === 'branch' && existing) {
         // A new version from a point onward; Main is untouched.
         const script = isScript(existing.data.script) ? existing.data.script : null
@@ -652,6 +684,7 @@ export function ProjectPage() {
       notify()
       return b
     },
+    onView: (branchId: string | null) => setViewing((v) => ((v[block.id] ?? null) === branchId ? v : { ...v, [block.id]: branchId })),
     onTail: (branch: Branch, tail: Script | string) => patchBranch(branch, tailPatch(tail)),
     onRename: (branch: Branch, name: string) => patchBranch(branch, { name }, 0),
     onDelete: async (branch: Branch) => {
@@ -1030,6 +1063,7 @@ export function ProjectPage() {
           projectTitle={project.title}
           blocks={blocks.map((b) => ({ id: b.id, title: b.title, kind: b.kind }))}
           focus={focused ? { id: focused.id, title: focused.title, kind: focused.kind } : undefined}
+          viewing={focused ? branches.find((b) => b.id === viewing[focused.id]) : undefined}
           open={chatOpen}
           draft={chatDraft}
           onOpenChange={setChatOpen}

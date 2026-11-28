@@ -1869,3 +1869,10 @@ a.res-title svg { color: var(--muted); }
   .comment-ping { animation: none; opacity: 0.8; }
   .block.comment-flash { animation: none; box-shadow: 0 0 0 3px #f5c84c; }
 }
+
+/* Manu AI comments and comment proposals */
+.comment.by-manu .comment-head strong { color: var(--accent); }
+.comment.by-manu .comment-head strong::before { content: '✦ '; }
+.proposal-comment { padding: 4px 12px 10px; font-size: 13px; }
+.proposal-comment p { margin: 6px 0 0; white-space: pre-wrap; }
+.proposal-resolve { margin: 4px 0 10px; padding: 0 12px 0 30px; font-size: 13px; color: var(--muted, inherit); }

@@ -59,7 +59,8 @@ url may be "" for an item without a link. The app assigns ids.`,
 Poetry, prose and drama blocks can have branches: a different version of the block from a chosen point onward.
 - Everything before the starting point is shared with the block (called Main); the branch holds its own continuation.
 - The writer can compare versions side by side and "use" a branch, which swaps it into Main (Main's old version is kept as a branch).
-- read on a block lists its branches: name, where each starts, and the branch's text.
+- read on a block lists its branches: id, name, where each starts, and the branch's text.
+To change an existing branch, use write with action "edit_branch": branch_id, and name and/or the new continuation (script for drama, starting from the branch's first element, or body). It replaces the branch's whole continuation, so read it first.
 To propose a branch, use write with action "branch":
 - block_id: the block; name: a short name for the idea (e.g. "Darker ending");
 - from: where it starts — for drama, the id of the script element (from read); for poetry/prose, the paragraph or stanza number, counting from 1;
@@ -72,5 +73,8 @@ Use branches when the writer wants alternatives, "another version", "what if" ta
 - create: kind, title, and content: body (text, poetry, prose), script (drama) or items (resources). Optional after: the id of the block to place it after; otherwise it goes at the end.
 - branch: a new version of a poetry, prose or drama block from a point onward (see docs topic "branches").
 - update: block_id plus whatever changes: title, body, script or items. script and items replace the old ones completely, so read the block first.
+- edit_branch: branch_id plus name and/or the branch's new continuation (see "branches").
+- comment: block_id, note (the comment), optional quote (an exact phrase or line copied from the text) and branch_id (to comment on a branch). Comments appear under the name Manu AI.
+- resolve: comment_ids (from read) — marks them as dealt with. Combine with the update that addresses them.
 - You can't delete blocks, or create file or link blocks.`,
 }

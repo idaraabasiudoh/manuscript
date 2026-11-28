@@ -23,6 +23,8 @@ import {
   SquarePen,
   X,
   type LucideIcon,
+  CheckCheck,
+  MessageSquarePlus,
 } from 'lucide-react'
 import { renderMarkdown } from '../lib/markdown'
 import { chat, type BlockKind, type ChatMessage, type ChatOp, type ChatQuestion, type Proposal, type TextKind } from '../lib/supabase'
@@ -38,6 +40,8 @@ type Props = {
   projectTitle: string
   blocks: BlockRef[]
   focus?: BlockRef
+  /** The branch of the focused block on screen, if not Main. */
+  viewing?: { id: string; name: string }
   open: boolean
   draft: { text: string; at: number } | null
   onOpenChange: (open: boolean) => void
@@ -76,7 +80,7 @@ const focused = (title: string): Suggestion[] => [
   { icon: MessagesSquare, title: 'Sharpen dialogue', prompt: `Make the dialogue in “${title}” sharper and more distinct per character` },
 ]
 
-export function Chat({ project, projectTitle, blocks, focus, open, draft, onOpenChange, onFocus, onApply }: Props) {
+export function Chat({ project, projectTitle, blocks, focus, viewing, open, draft, onOpenChange, onFocus, onApply }: Props) {
   const key = `chat:${project}`
   const [messages, setMessages] = useState<ChatMessage[]>(() => load(key, []))
   const [input, setInput] = useState('')
@@ -154,7 +158,7 @@ export function Chat({ project, projectTitle, blocks, focus, open, draft, onOpen
     let result: Awaited<ReturnType<typeof chat>> | undefined
     let progress: string[] = []
     try {
-      result = await chat(project, history, focus?.id, (p) => (setPending((partial.current = p.text)), setSteps((progress = p.steps))), ctrl.signal, skillId)
+      result = await chat(project, history, focus?.id, (p) => (setPending((partial.current = p.text)), setSteps((progress = p.steps))), ctrl.signal, skillId, viewing?.id)
       if (result.error) setError(result.error)
     } catch (e) {
       if (!ctrl.signal.aborted) setError(e instanceof Error ? e.message : String(e))
@@ -302,7 +306,7 @@ export function Chat({ project, projectTitle, blocks, focus, open, draft, onOpen
             <h3 className="chat-hello">
               <span className="ai-text">Hello there</span>
               <span className="chat-hello-sub">
-                {focus ? <>What should we do with “{focus.title || 'Untitled'}”?</> : <>How can I help with {projectTitle ? <>“{projectTitle}”</> : 'your project'}?</>}
+                {focus ? <>What should we do with “{focus.title || 'Untitled'}”{viewing ? <> ({viewing.name})</> : null}?</> : <>How can I help with {projectTitle ? <>“{projectTitle}”</> : 'your project'}?</>}
               </span>
             </h3>
             <div className="chat-suggestions">
@@ -492,13 +496,13 @@ function OpPreview({ op, open }: { op: ChatOp; open: boolean }) {
     if (op.kind === 'drama' && op.script !== undefined) {
       const script = normalizeScript(op.script)
       // A branch continues an existing script, so its preview leaves out the title page and cast.
-      return toText(op.action === 'branch' ? { ...script, meta: { title: '', format: '', genre: '', logline: '', author: '' }, cast: [] } : script)
+      return toText(op.action === 'branch' || op.action === 'edit_branch' ? { ...script, meta: { title: '', format: '', genre: '', logline: '', author: '' }, cast: [] } : script)
     }
     if (op.kind === 'resources' && op.items) return op.items.map((i) => `- **${i.title ?? ''}**${i.url ? ` ${i.url}` : ''}${i.note ? ` — ${i.note}` : ''}`).join('\n')
     return op.body ?? ''
   }, [op])
   const html = useMemo(() => (text ? renderMarkdown(text, op.kind === 'drama' ? 'drama' : op.kind === 'resources' ? 'text' : (op.kind as TextKind)) : ''), [text, op.kind])
-  const Icon = op.action === 'create' ? FilePlus : op.action === 'branch' ? GitBranch : FilePen
+  const Icon = op.action === 'create' ? FilePlus : op.action === 'branch' || op.action === 'edit_branch' ? GitBranch : op.action === 'comment' ? MessageSquarePlus : op.action === 'resolve' ? CheckCheck : FilePen
   const label = KINDS[op.kind]?.label ?? op.kind
   return (
     <details className="proposal-op" open={open}>
@@ -507,6 +511,12 @@ function OpPreview({ op, open }: { op: ChatOp; open: boolean }) {
         <span className="truncate">
           {op.action === 'branch' ? (
             <>New branch of <b>{op.title || 'Untitled'}</b>: <b>{op.name}</b></>
+          ) : op.action === 'edit_branch' ? (
+            <>Edit branch <b>{op.branch_name}</b> of <b>{op.title || 'Untitled'}</b>{op.name && op.name !== op.branch_name ? <> → <b>{op.name}</b></> : null}</>
+          ) : op.action === 'comment' ? (
+            <>Comment on <b>{op.title || 'Untitled'}</b>{op.branch_name ? <> ({op.branch_name})</> : null}</>
+          ) : op.action === 'resolve' ? (
+            <>Resolve {op.comment_ids?.length === 1 ? 'a comment' : `${op.comment_ids?.length} comments`} on <b>{op.title || 'Untitled'}</b></>
           ) : (
             <>{op.action === 'create' ? 'New' : 'Update'} {label} block: <b>{op.title || 'Untitled'}</b></>
           )}
@@ -514,6 +524,18 @@ function OpPreview({ op, open }: { op: ChatOp; open: boolean }) {
       </summary>
       {op.action === 'update' && !text && op.title !== undefined && <p className="proposal-note">Renames the block.</p>}
       {op.action === 'update' && text && <p className="proposal-note">Replaces the block’s current content.</p>}
+      {op.action === 'edit_branch' && text && <p className="proposal-note">Replaces this branch’s version. Main doesn’t change.</p>}
+      {op.action === 'comment' && (
+        <div className="proposal-comment">
+          {op.quote && <blockquote className="comment-quote">{op.quote}</blockquote>}
+          <p>{op.note}</p>
+        </div>
+      )}
+      {op.action === 'resolve' && (
+        <ul className="proposal-resolve">
+          {op.notes?.map((n, i) => <li key={i}>{n}</li>)}
+        </ul>
+      )}
       {op.action === 'branch' && <p className="proposal-note">A separate version from that point on. The block itself doesn’t change.</p>}
       {html && <div className="md md-chat proposal-body" dangerouslySetInnerHTML={{ __html: html }} />}
     </details>
