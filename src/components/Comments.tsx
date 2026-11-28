@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject, type SyntheticEvent } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject, type SyntheticEvent } from 'react'
 import { ArrowUp, Check, MessageSquare, Sparkles, RotateCcw, Trash2, X } from 'lucide-react'
 import type { Comment } from '../lib/supabase'
 import { timeAgo } from '../lib/util'
@@ -68,7 +68,7 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
   const [tick, setTick] = useState(0)
 
   useEffect(() => {
-    if (draft) input.current?.focus()
+    if (draft) input.current?.focus({ preventScroll: true })
   }, [draft])
 
   const open = comments.filter((c) => !c.resolved && !c.parentId)
@@ -117,10 +117,21 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
   const loose = open.filter((c) => !anchored.includes(c))
   if (!wide) loose.sort((a, b) => (a.line ?? -1) - (b.line ?? -1))
   const draftInMargin = wide && !!draft?.quote && 'draft' in anchors
+  // Narrow screens: the composer for a passage opens just under that line (over the text), not at
+  // the bottom of the block where it would be off screen.
+  const [popTop, setPopTop] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const host = thread.current?.parentElement
+    const r = !wide && draft?.quote && body.current && host ? findQuote(body.current, draft) : null
+    const rects = r ? [...r.getClientRects()] : []
+    const next = rects.length && host ? Math.round(rects[rects.length - 1].bottom - host.getBoundingClientRect().top + 8) : null
+    if (next !== popTop) setPopTop(next)
+  })
+  const draftPopped = popTop !== null
   // The composer moves into the margin once its passage is found; keep the cursor in it.
   useEffect(() => {
-    if (draft) input.current?.focus()
-  }, [draftInMargin])
+    if (draft) input.current?.focus({ preventScroll: true })
+  }, [draftInMargin, draftPopped])
   const height = Math.max(0, ...Object.entries(tops).map(([k, t]) => t + (cards.current.get(k)?.offsetHeight ?? 0)))
 
   const submit = async (e: FormEvent) => {
@@ -170,7 +181,7 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
         </span>
       </div>
       {c.quote && !margin && <blockquote className="comment-quote">{c.quote}</blockquote>}
-      <p className="comment-body">{withMentions(c.body, people)}</p>
+      <p className="comment-body">{formatComment(c.body, people)}</p>
       {(repliesOf(c).length > 0 || thinking.has(c.id)) && (
         <ul className="comment-replies">
           {repliesOf(c).map((r) => (
@@ -186,7 +197,7 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
                   </span>
                 )}
               </div>
-              <p className="comment-body">{withMentions(r.body, people)}</p>
+              <p className="comment-body">{formatComment(r.body, people)}</p>
             </li>
           ))}
           {thinking.has(c.id) && (
@@ -257,8 +268,13 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
             {showResolved && <ul className="comment-list">{resolved.map((c) => item(c))}</ul>}
           </>
         )}
-        {canComment ? !draftInMargin && form(false) : <p className="comment-empty muted">Sign in to comment.</p>}
+        {canComment ? !draftInMargin && !draftPopped && form(false) : <p className="comment-empty muted">Sign in to comment.</p>}
       </div>
+      {draftPopped && canComment && (
+        <div className="comment-pop" style={{ top: popTop! }}>
+          {form(true)}
+        </div>
+      )}
       {wide && (
         <ul className="comment-margin">
           {anchored.map((c) => item(c, true))}
@@ -277,8 +293,19 @@ function mentionAt(text: string, caret: number) {
   return m ? { start: caret - m[2].length - 1, query: m[2].toLowerCase() } : null
 }
 
+/** Comment text with **bold**, *italic*, ++underline++ and ~~strikethrough~~ shown, and @mentions marked as tags. */
+export function formatComment(text: string, people: string[]) {
+  return text.split(/(\*\*[^*\n]+\*\*|\*[^*\s][^*\n]*?\*|\+\+[^+\n]+\+\+|~~[^~\n]+~~)/).map((part, i) => {
+    if (part.length > 4 && part.startsWith('**') && part.endsWith('**')) return <strong key={i}>{withMentions(part.slice(2, -2), people)}</strong>
+    if (part.length > 4 && part.startsWith('++') && part.endsWith('++')) return <u key={i}>{withMentions(part.slice(2, -2), people)}</u>
+    if (part.length > 4 && part.startsWith('~~') && part.endsWith('~~')) return <s key={i}>{withMentions(part.slice(2, -2), people)}</s>
+    if (part.length > 2 && part.startsWith('*') && part.endsWith('*')) return <em key={i}>{withMentions(part.slice(1, -1), people)}</em>
+    return <Fragment key={i}>{withMentions(part, people)}</Fragment>
+  })
+}
+
 /** Comment text with @mentions marked, so they read as tags. */
-export function withMentions(text: string, people: string[]) {
+function withMentions(text: string, people: string[]) {
   const names = new Set(people.map((p) => p.toLowerCase()))
   return text.split(/((?:^|(?<=\s))@[\w.-]+)/).map((part, i) => {
     const name = part.startsWith('@') ? part.slice(1).toLowerCase() : ''
