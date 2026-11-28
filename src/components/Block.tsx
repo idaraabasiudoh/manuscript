@@ -74,6 +74,12 @@ export type Commenting = {
   onAdd: (body: string, draft: CommentDraft, branchId: string | null) => Promise<void>
   onResolve: (c: Comment, resolved: boolean) => Promise<void>
   onDelete: (c: Comment) => Promise<void>
+  /** Adds a reply to a thread (and asks Manu when it's mentioned). */
+  onReply: (thread: Comment, body: string) => Promise<void>
+  /** Threads where Manu AI is writing a reply. */
+  thinking: Set<string>
+  /** Whether "@Manu" in a reply gets an answer (editors only). */
+  canAskManu: boolean
 }
 
 export function BlockView({ block, index, editing, reading, onEdit, onPatch, onDelete, onFocus, onAsk, onDragStart, onDragEnd, onMove, canMoveUp, canMoveDown, href, commenting, branching }: Props) {
@@ -100,7 +106,7 @@ export function BlockView({ block, index, editing, reading, onEdit, onPatch, onD
   const [draft, setDraft] = useState<CommentDraft | null>(null)
   const [pick, clearPick] = useSelectionComment(bodyRef, block.body, !isEditing && commenting.canComment)
   const viewComments = commenting.comments.filter((c) => (c.branchId ?? null) === (active?.id ?? null))
-  const openComments = viewComments.filter((c) => !c.resolved)
+  const openComments = viewComments.filter((c) => !c.resolved && !c.parentId)
   useCommentHighlights(bodyRef, block.id, isEditing ? [] : openComments.filter((c) => c.quote), block.body)
   const startComment = (d: CommentDraft | null) => {
     setDraft(d)
@@ -366,6 +372,9 @@ export function BlockView({ block, index, editing, reading, onEdit, onPatch, onD
           onAdd={(body, d) => commenting.onAdd(body, d, active?.id ?? null)}
           onResolve={commenting.onResolve}
           onDelete={commenting.onDelete}
+          onReply={commenting.onReply}
+          thinking={commenting.thinking}
+          canAskManu={commenting.canAskManu}
           onClose={() => (setThreadOpen(false), setDraft(null))}
           onClearDraft={() => setDraft(null)}
           body={bodyRef}

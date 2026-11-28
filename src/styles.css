@@ -1889,3 +1889,20 @@ a.res-title svg { color: var(--muted); }
 .proposal-comment { padding: 4px 12px 10px; font-size: 13px; }
 .proposal-comment p { margin: 6px 0 0; white-space: pre-wrap; }
 .proposal-resolve { margin: 4px 0 10px; padding: 0 12px 0 30px; font-size: 13px; color: var(--muted, inherit); }
+
+/* Replies: a small chat under each comment */
+.comment-replies { list-style: none; margin: 8px 0 0; padding: 0 0 0 10px; border-left: 2px solid var(--line); display: grid; gap: 8px; }
+.comment-reply .comment-head { font-size: 11.5px; }
+.comment-reply .comment-body { margin: 2px 0 0; }
+.comment-reply.by-manu .comment-head strong { color: var(--accent); }
+.comment-reply.thinking .dots::after { content: '…'; display: inline-block; animation: reply-dots 1.2s steps(4, end) infinite; overflow: hidden; vertical-align: bottom; width: 0; }
+@keyframes reply-dots { to { width: 1.2em; } }
+.comment-reply-box { display: flex; align-items: flex-end; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
+.comment-reply-box textarea {
+  flex: 1; min-width: 0; resize: none; padding: 6px 9px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; line-height: 1.4;
+}
+.comment-reply-box textarea:focus { outline: none; border-color: var(--accent); }
+.comment-reply-box .comment-error { flex-basis: 100%; }
+@media (prefers-reduced-motion: reduce) { .comment-reply.thinking .dots::after { animation: none; width: auto; } }
+.comment.jumpable:focus-within { transform: none; }

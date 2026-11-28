@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
-import { Check, MessageSquare, RotateCcw, Trash2, X } from 'lucide-react'
+import { ArrowUp, Check, MessageSquare, RotateCcw, Trash2, X } from 'lucide-react'
 import type { Comment } from '../lib/supabase'
 import { timeAgo } from '../lib/util'
 
@@ -23,6 +23,10 @@ type ThreadProps = {
   onJump: (c: Comment) => void
   /** The block's text, for lining comments up with their passages. */
   body: RefObject<HTMLElement | null>
+  onReply: (thread: Comment, body: string) => Promise<void>
+  /** Threads where Manu AI is writing a reply. */
+  thinking: Set<string>
+  canAskManu: boolean
 }
 
 const WIDE = '(min-width: 1560px)'
@@ -46,7 +50,7 @@ function useWide() {
  * whole block, resolved ones and the box for a new block comment sit at the top. On narrow screens
  * it's one list under the block, in reading order.
  */
-export function CommentThread({ comments, draft, canComment, canResolve, isOwner, onAdd, onResolve, onDelete, onClose, onClearDraft, onJump, body }: ThreadProps) {
+export function CommentThread({ comments, draft, canComment, canResolve, isOwner, onAdd, onResolve, onDelete, onClose, onClearDraft, onJump, body, onReply, thinking, canAskManu }: ThreadProps) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -65,8 +69,9 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
     if (draft) input.current?.focus()
   }, [draft])
 
-  const open = comments.filter((c) => !c.resolved)
-  const resolved = comments.filter((c) => c.resolved)
+  const open = comments.filter((c) => !c.resolved && !c.parentId)
+  const resolved = comments.filter((c) => c.resolved && !c.parentId)
+  const repliesOf = (c: Comment) => comments.filter((r) => r.parentId === c.id)
   const draftKey = draft?.quote ? 'draft' : null
 
   // Re-measure when the text or a card changes size, or the window does.
@@ -143,7 +148,7 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
       role="button"
       tabIndex={0}
       title={c.quote ? 'Show this passage' : 'Show the block'}
-      onClick={(e) => !(e.target as HTMLElement).closest('button') && onJump(c)}
+      onClick={(e) => !(e.target as HTMLElement).closest('button, textarea, form, .comment-replies') && onJump(c)}
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), onJump(c))}
     >
       <div className="comment-head">
@@ -164,6 +169,33 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
       </div>
       {c.quote && !margin && <blockquote className="comment-quote">{c.quote}</blockquote>}
       <p className="comment-body">{c.body}</p>
+      {(repliesOf(c).length > 0 || thinking.has(c.id)) && (
+        <ul className="comment-replies">
+          {repliesOf(c).map((r) => (
+            <li key={r.id} className={`comment-reply ${r.manu ? 'by-manu' : ''}`}>
+              <div className="comment-head">
+                <strong>{r.authorName}</strong>
+                <span className="muted">{timeAgo(r.created)}</span>
+                {(r.mine || isOwner) && (
+                  <span className="comment-tools">
+                    <button className="icon-btn xs" onClick={() => onDelete(r)} title="Delete" aria-label="Delete reply">
+                      <Trash2 size={12} />
+                    </button>
+                  </span>
+                )}
+              </div>
+              <p className="comment-body">{r.body}</p>
+            </li>
+          ))}
+          {thinking.has(c.id) && (
+            <li className="comment-reply by-manu thinking" aria-live="polite">
+              <div className="comment-head"><strong>Manu AI</strong></div>
+              <p className="comment-body muted">Thinking it through<span className="dots" aria-hidden /></p>
+            </li>
+          )}
+        </ul>
+      )}
+      {canComment && !c.resolved && <ReplyBox onSend={(text) => onReply(c, text)} canAskManu={canAskManu} />}
     </li>
   )
 
@@ -229,6 +261,54 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
         </ul>
       )}
     </aside>
+  )
+}
+
+/** The reply box under each comment: Enter sends, Shift+Enter adds a line. */
+function ReplyBox({ onSend, canAskManu }: { onSend: (text: string) => Promise<void>; canAskManu: boolean }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`
+  }, [text])
+  const send = async () => {
+    const value = text.trim()
+    if (!value || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      setText('')
+      await onSend(value)
+    } catch (e) {
+      setText(value)
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <form className="comment-reply-box" onSubmit={(e) => (e.preventDefault(), send())}>
+      <textarea
+        ref={ref}
+        rows={1}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), send())
+        }}
+        placeholder={canAskManu ? 'Reply, or @Manu to ask Manu AI' : 'Reply'}
+        aria-label="Reply"
+      />
+      <button className="icon-btn xs" disabled={!text.trim() || busy} aria-label="Send reply" title="Send">
+        <ArrowUp size={14} />
+      </button>
+      {error && <p className="comment-error">{error}</p>}
+    </form>
   )
 }
 

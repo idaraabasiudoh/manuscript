@@ -34,7 +34,7 @@ const json = (body: unknown, status = 200) =>
 type Msg = { role: 'user' | 'assistant'; content: string }
 type Block = { id: string; kind: string; title: string; body: string; data: Record<string, unknown>; position: number; updated: string }
 type BranchRow = { id: string; block_id: string; name: string; anchor_label: string; body: string; script: { elements?: Record<string, unknown>[]; cast?: { id: string; name: string }[] } | null }
-type CommentRow = { id: string; block_id: string; branch_id: string | null; quote: string; body: string; by_manu: boolean; author: string | null }
+type CommentRow = { id: string; block_id: string; branch_id: string | null; parent_id: string | null; quote: string; body: string; by_manu: boolean; author: string | null; created: string }
 type Part = { text?: string; thought?: boolean; functionCall?: { name: string; args?: Record<string, unknown> }; functionResponse?: unknown; [k: string]: unknown }
 type Content = { role: 'user' | 'model'; parts: Part[] }
 
@@ -195,6 +195,22 @@ const TOOLS = [
   },
 ]
 
+const READ_ONLY = [{ functionDeclarations: TOOLS[0].functionDeclarations.filter((f) => f.name === 'read' || f.name === 'docs') }]
+
+/** Instructions for answering an @Manu mention inside a comment thread. */
+function threadPrompt(c: CommentRow, comments: CommentRow[], blocks: Block[], branches: BranchRow[]) {
+  const block = blocks.find((b) => b.id === c.block_id)
+  const branch = c.branch_id ? branches.find((b) => b.id === c.branch_id) : undefined
+  const who = (x: CommentRow) => (x.by_manu ? 'Manu AI (you)' : 'Writer')
+  const replies = comments.filter((x) => x.parent_id === c.id).sort((a, b) => a.created.localeCompare(b.created))
+  return `COMMENT THREAD. A writer mentioned you (@Manu) in a comment thread on the block "${block?.title || 'Untitled'}" (id: ${c.block_id})${branch ? `, on its branch "${branch.name}"` : ''}.
+${c.quote ? `The thread is about this passage: "${c.quote}"\n` : 'The thread is about the whole block.\n'}
+Thread so far:
+${[c, ...replies].map((x) => `- ${who(x)}: ${x.body}`).join('\n')}
+
+Reply to the latest message as your next message in this thread. Think it through using the block's text (use read if you need the block, its branches or other comments), then answer directly: a short, conversational reply of a few sentences, plain text (no headings or lists unless they really help). You can't change the page from a comment thread; if a change would help, suggest the wording in your reply, and the writer can ask you in the Manu AI chat to make it.`
+}
+
 // ---- Tool execution -------------------------------------------------------------
 
 function readTool(blocks: Block[], branches: BranchRow[], comments: CommentRow[], args: Record<string, unknown>) {
@@ -204,7 +220,7 @@ function readTool(blocks: Block[], branches: BranchRow[], comments: CommentRow[]
       blocks: blocks.map((b) => ({
         id: b.id, kind: b.kind, title: b.title, words: b.body.split(/\s+/).filter(Boolean).length, updated: b.updated,
         branches: branches.filter((x) => x.block_id === b.id).map((x) => x.name),
-        open_comments: comments.filter((c) => c.block_id === b.id).length,
+        open_comments: comments.filter((c) => c.block_id === b.id && !c.parent_id).length,
       })),
     }
   }
@@ -229,9 +245,10 @@ function readTool(blocks: Block[], branches: BranchRow[], comments: CommentRow[]
     const elements = (x.script?.elements ?? []).map(({ id: _i, ...e }) => (e.type === 'dialogue' ? { ...e, character: cast.find((c) => c.id === e.character)?.name ?? e.character } : e))
     return { id: x.id, name: x.name, starts_at: x.anchor_label, ...(x.script ? { elements } : { body: x.body }) }
   })
-  const notes = comments.filter((c) => c.block_id === b.id).map((c) => ({
+  const notes = comments.filter((c) => c.block_id === b.id && !c.parent_id).map((c) => ({
     id: c.id, by: c.by_manu ? 'Manu AI (you)' : 'a writer', on: c.branch_id ? `branch "${branches.find((x) => x.id === c.branch_id)?.name ?? '?'}"` : 'Main',
     ...(c.quote ? { passage: c.quote } : {}), comment: c.body,
+    replies: comments.filter((x) => x.parent_id === c.id).map((x) => `${x.by_manu ? 'Manu AI (you)' : 'a writer'}: ${x.body}`),
   }))
   return { id: b.id, kind: b.kind, title: b.title, body: b.kind === 'drama' && data.script ? undefined : b.body, data, branches: versions, open_comments: notes }
 }
@@ -310,7 +327,7 @@ function validateWrite(blocks: Block[], branches: BranchRow[], comments: Comment
       ops.push({ action: 'comment', block_id: block.id, kind: block.kind, title: block.title, branch_id: branch?.id, branch_name: branch?.name, quote, note })
     } else if (op.action === 'resolve') {
       const ids = (Array.isArray(op.comment_ids) ? op.comment_ids : []).map(String)
-      const found = comments.filter((c) => ids.some((i) => i && c.id.startsWith(i)))
+      const found = comments.filter((c) => !c.parent_id && ids.some((i) => i && c.id.startsWith(i)))
       if (!found.length) return { error: `${where}: no open comments with those ids (read the block to see them)` }
       const block = blocks.find((b) => b.id === found[0].block_id)!
       ops.push({ action: 'resolve', block_id: block.id, kind: block.kind, title: block.title, comment_ids: found.map((c) => c.id), notes: found.map((c) => c.body.slice(0, 120)) })
@@ -382,7 +399,7 @@ Deno.serve(async (req) => {
   if (!apiKey || !model) return json({ error: 'Manu AI isn’t set up yet. Please try again later.' }, 503)
 
   try {
-    const { project, messages, focus, skill, branch: viewingId } = (await req.json()) as { project: string; messages: Msg[]; focus?: string; skill?: string; branch?: string }
+    const { project, messages, focus, skill, branch: viewingId, comment: threadId } = (await req.json()) as { project: string; messages: Msg[]; focus?: string; skill?: string; branch?: string; comment?: string }
     if (typeof project !== 'string' || !Array.isArray(messages) || messages.length === 0) {
       return json({ error: 'Pass { project, messages }' }, 400)
     }
@@ -406,16 +423,23 @@ Deno.serve(async (req) => {
       admin.from('projects').select('title').eq('id', project).maybeSingle(),
       admin.from('blocks').select('id, kind, title, body, data, position, updated').eq('project_id', project).order('position'),
       admin.from('branches').select('id, block_id, name, anchor_label, body, script').eq('project_id', project).order('created'),
-      admin.from('comments').select('id, block_id, branch_id, quote, body, by_manu, author').eq('project_id', project).eq('resolved', false).order('created'),
+      admin.from('comments').select('id, block_id, branch_id, parent_id, quote, body, by_manu, author, created').eq('project_id', project).eq('resolved', false).order('created'),
     ])
     if (!proj) return json({ error: 'Project not found' }, 404)
     const blocks = (rows ?? []) as Block[]
     const branches = (branchRows ?? []) as BranchRow[]
-    const comments = (commentRows ?? []) as CommentRow[]
+    // Replies of resolved threads come back too (they aren't resolved themselves); leave them out.
+    const all = (commentRows ?? []) as CommentRow[]
+    const comments = all.filter((c) => !c.parent_id || all.some((p) => p.id === c.parent_id))
     const viewing = viewingId ? branches.find((b) => b.id === viewingId && b.block_id === focus) : undefined
 
     const contents: Content[] = history.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }))
-    const system = systemPrompt(proj.title, blocks, focus, viewing, comments.length) + (skill && SKILLS[skill] ? `\n\n${SKILLS[skill]}` : '')
+    // A comment thread where someone mentioned @Manu: answer in the thread (read-only, no page changes).
+    const thread = threadId ? comments.find((c) => c.id === threadId && !c.parent_id) : undefined
+    if (threadId && !thread) return json({ error: 'That comment is resolved or gone' }, 404)
+    const system = systemPrompt(proj.title, blocks, thread?.block_id ?? focus, viewing, comments.filter((c) => !c.parent_id).length) +
+      (thread ? `\n\n${threadPrompt(thread, comments, blocks, branches)}` : skill && SKILLS[skill] ? `\n\n${SKILLS[skill]}` : '')
+    const tools = thread ? READ_ONLY : TOOLS
     const encoder = new TextEncoder()
 
     const stream = new ReadableStream<Uint8Array>({
@@ -428,7 +452,7 @@ Deno.serve(async (req) => {
         }
         try {
           for (let step = 0; step < MAX_STEPS; step++) {
-            const { parts, failed } = await callModel(apiKey, model, system, contents, step < MAX_STEPS - 1, speak)
+            const { parts, failed } = await callModel(apiKey, model, system, contents, step < MAX_STEPS - 1, speak, tools)
             if (failed) return
             const calls = parts.filter((p) => p.functionCall)
             if (!calls.length) return
@@ -496,6 +520,7 @@ Deno.serve(async (req) => {
 async function callModel(
   apiKey: string, model: string, system: string, contents: Content[], allowTools: boolean,
   emit: (e: Record<string, unknown>) => void,
+  tools = TOOLS,
 ): Promise<{ parts: Part[]; failed: boolean }> {
   const upstream = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
@@ -505,7 +530,7 @@ async function callModel(
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
         contents,
-        tools: TOOLS,
+        tools,
         toolConfig: { functionCallingConfig: { mode: allowTools ? 'AUTO' : 'NONE' } },
         generationConfig: { maxOutputTokens: 16384 },
       }),

@@ -223,11 +223,12 @@ export async function chat(
   signal?: AbortSignal,
   skill?: string,
   branch?: string,
+  comment?: string,
 ): Promise<{ text: string; steps: string[]; ops?: ChatOp[]; question?: ChatQuestion; error?: string }> {
   const res = await fetch(`${SUPABASE_URL}/functions/v1/chat`, {
     method: 'POST',
     headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${await bearer()}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ project, messages: messages.map((m) => ({ role: m.role, content: forModel(m) })), focus, skill, branch }),
+    body: JSON.stringify({ project, messages: messages.map((m) => ({ role: m.role, content: forModel(m) })), focus, skill, branch, comment }),
     signal,
   })
   if (!res.ok || !res.body) {
@@ -356,6 +357,8 @@ export type Comment = {
   blockId: string
   /** null for comments on Main */
   branchId: string | null
+  /** set on replies: the comment that starts the thread */
+  parentId?: string | null
   /** The passage the comment is about; empty for a comment on the whole block. */
   quote: string
   /** Text just before and after the passage when it was selected, to tell repeated copies apart. */
@@ -380,6 +383,18 @@ export const addCommentAt = (block: string, branch: string | null, body: string,
   rpc<Comment>('add_comment_at', {
     p_block: block, p_branch: branch, p_body: body, p_quote: a.quote, p_line: a.line, p_prefix: a.prefix ?? '', p_suffix: a.suffix ?? '', p_manu: manu,
   })
+export const addReply = (parent: string, body: string, manu = false) => rpc<Comment>('add_reply', { p_parent: parent, p_body: body, p_manu: manu })
+
+/** True when a reply mentions Manu AI with @ ("@Manu", "@manu ai"). */
+export const mentionsManu = (text: string) => /(^|[^\w@])@manu\b/i.test(text)
+
+/** Asks Manu AI to answer in a comment thread; resolves to its reply text. */
+export async function askManuInThread(project: string, thread: Comment, latest: string) {
+  const r = await chat(project, [{ role: 'user', content: latest }], thread.blockId, () => {}, undefined, undefined, thread.branchId ?? undefined, thread.id)
+  if (r.error && !r.text.trim()) throw new Error(r.error)
+  return r.text.trim()
+}
+
 export const resolveComment = (id: string, resolved: boolean) => rpc<void>('resolve_comment', { p_id: id, p_resolved: resolved })
 export const removeComment = (id: string) => rpc<void>('delete_comment', { p_id: id })
 

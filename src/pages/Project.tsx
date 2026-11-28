@@ -27,6 +27,9 @@ import {
   type ChatOp,
   type Comment,
   addCommentAt,
+  addReply,
+  askManuInThread,
+  mentionsManu,
   createBranch,
   deleteBranch,
   listBranches,
@@ -713,7 +716,36 @@ export function ProjectPage() {
     },
   })
 
+  /** Threads where Manu AI is writing a reply. */
+  const [thinking, setThinking] = useState<Set<string>>(new Set())
+  const replyTo = async (thread: Comment, body: string) => {
+    const reply = await addReply(thread.id, body)
+    setComments((all) => [...all, reply])
+    notify()
+    if (!canEdit || !mentionsManu(body)) return
+    setThinking((s) => new Set(s).add(thread.id))
+    try {
+      const answer = await askManuInThread(id, thread, body)
+      if (answer) {
+        const mine = await addReply(thread.id, answer, true)
+        setComments((all) => [...all, mine])
+        notify()
+      }
+    } catch (e) {
+      flash(`Manu AI couldn’t reply: ${e instanceof Error ? e.message : e}`)
+    } finally {
+      setThinking((s) => {
+        const next = new Set(s)
+        next.delete(thread.id)
+        return next
+      })
+    }
+  }
+
   const commentingFor = (block: Block) => ({
+    onReply: replyTo,
+    thinking,
+    canAskManu: canEdit,
     comments: comments.filter((c) => c.blockId === block.id),
     canComment: !!session,
     canResolve: canEdit,
@@ -730,7 +762,7 @@ export function ProjectPage() {
     },
     onDelete: async (c: Comment) => {
       await removeComment(c.id)
-      setComments((all) => all.filter((x) => x.id !== c.id))
+      setComments((all) => all.filter((x) => x.id !== c.id && x.parentId !== c.id))
       notify()
     },
   })
