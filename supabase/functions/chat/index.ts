@@ -299,9 +299,10 @@ function validateWrite(blocks: Block[], branches: BranchRow[], comments: Comment
       const bid = str('branch_id')
       const branch = bid ? branches.find((x) => (x.id === bid || x.id.startsWith(bid)) && x.block_id === block.id) : undefined
       if (bid && !branch) return { error: `${where}: that block has no branch ${bid}` }
-      const quote = (str('quote') ?? '').trim().split('\n')[0].slice(0, 2000)
+      // Quotes are matched against the text as it shows on the page, so formatting marks and @ go.
+      const quote = plain((str('quote') ?? '').trim().split('\n')[0]).slice(0, 2000)
       // A drama block's body is generated from its script, so it holds the visible text; a drama branch's is its elements' text.
-      const text = branch ? (branch.script ? (branch.script.elements ?? []).map((e) => Object.values(e).filter((v) => typeof v === 'string').join(' ')).join('\n') : branch.body) : block.body
+      const text = plain(branch ? (branch.script ? (branch.script.elements ?? []).map((e) => Object.values(e).filter((v) => typeof v === 'string').join(' ')).join('\n') : branch.body) : block.body)
       if (quote && !text.includes(quote)) return { error: `${where}: the quote must be copied exactly from the text; "${quote.slice(0, 60)}" isn't in it` }
       // A comment attaches to the passage's text, so the quote has to point at one place.
       const copies = quote ? text.split(quote).length - 1 : 0
@@ -318,6 +319,21 @@ function validateWrite(blocks: Block[], branches: BranchRow[], comments: Comment
     }
   }
   return { ops }
+}
+
+/** Text as the page shows it: no formatting marks, list or heading markers, or @ before names. */
+function plain(text: string) {
+  return text
+    .split('\n')
+    .map((line) =>
+      line
+        .replace(/^\s*(#{1,3}\s+|>\s?|[-*]\s+\[[ xX]\]\s+|[-*]\s+|\d+\.\s+)/, '')
+        .replace(/^->|<-$/g, '')
+        .replace(/\*\*|\+\+|~~|(?<![\w*])\*(?!\s)|(?<!\s)\*(?![\w*])/g, '')
+        .replace(/(^|[\s("'“‘—-])@(?=\p{L})/gu, '$1'),
+    )
+    .join('\n')
+    .trim()
 }
 
 function contentFor(kind: string, op: Op, where: string): Op | { error: string } {
