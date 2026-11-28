@@ -101,7 +101,7 @@ export function BlockView({ block, index, editing, reading, onEdit, onPatch, onD
   const [pick, clearPick] = useSelectionComment(bodyRef, block.body, !isEditing && commenting.canComment)
   const viewComments = commenting.comments.filter((c) => (c.branchId ?? null) === (active?.id ?? null))
   const openComments = viewComments.filter((c) => !c.resolved)
-  useCommentHighlights(bodyRef, block.id, isEditing ? [] : openComments.map((c) => c.quote).filter(Boolean), block.body)
+  useCommentHighlights(bodyRef, block.id, isEditing ? [] : openComments.filter((c) => c.quote), block.body)
   const startComment = (d: CommentDraft | null) => {
     setDraft(d)
     setThreadOpen(true)
@@ -247,7 +247,7 @@ export function BlockView({ block, index, editing, reading, onEdit, onPatch, onD
       <div className="block-body" ref={bodyRef}>
         {pick && (
           <span className="comment-pick" style={{ left: Math.max(0, pick.x - 16), top: Math.max(0, pick.y - 40) }} onPointerDown={(e) => e.preventDefault()}>
-            <button onClick={() => startComment({ quote: pick.quote, line: pick.line })}>
+            <button onClick={() => startComment({ quote: pick.quote, line: pick.line, prefix: pick.prefix, suffix: pick.suffix })}>
               <MessageSquarePlus size={14} /> Comment
             </button>
             {branchable && branching.canEdit && !active && (
@@ -370,7 +370,7 @@ export function BlockView({ block, index, editing, reading, onEdit, onPatch, onD
           onClearDraft={() => setDraft(null)}
           onJump={(c) => {
             const el = document.getElementById(`block-${block.id}`)
-            if (el) jumpToComment(el, bodyRef.current, c.quote)
+            if (el) jumpToComment(el, bodyRef.current, c)
           }}
         />
       )}

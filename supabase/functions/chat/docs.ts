@@ -74,7 +74,7 @@ Use branches when the writer wants alternatives, "another version", "what if" ta
 - branch: a new version of a poetry, prose or drama block from a point onward (see docs topic "branches").
 - update: block_id plus whatever changes: title, body, script or items. script and items replace the old ones completely, so read the block first.
 - edit_branch: branch_id plus name and/or the branch's new continuation (see "branches").
-- comment: block_id, note (the comment), optional quote (an exact phrase or line copied from the text) and branch_id (to comment on a branch). Comments appear under the name Manu AI.
+- comment: block_id, note (the comment), optional quote (an exact phrase or line copied from the text, which must appear only once in it — quote more words if a phrase repeats) and branch_id (to comment on a branch). Comments appear under the name Manu AI.
 - resolve: comment_ids (from read) — marks them as dealt with. Combine with the update that addresses them.
 - You can't delete blocks, or create file or link blocks.`,
 }

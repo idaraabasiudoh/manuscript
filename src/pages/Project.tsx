@@ -26,9 +26,7 @@ import {
   type BlockPatch,
   type ChatOp,
   type Comment,
-  addComment,
-  addBranchComment,
-  addManuComment,
+  addCommentAt,
   createBranch,
   deleteBranch,
   listBranches,
@@ -37,6 +35,7 @@ import {
   removeComment,
   resolveComment,
   type BranchPatch,
+  type CommentAnchor,
   type Project,
 } from '../lib/supabase'
 import { audioMeta } from '../lib/audio'
@@ -546,7 +545,7 @@ export function ProjectPage() {
       if (op.title !== undefined) content.title = op.title
 
       if (op.action === 'comment' && existing) {
-        const c = await addManuComment(existing.id, op.branch_id ?? null, op.note ?? '', op.quote ?? '')
+        const c = await addCommentAt(existing.id, op.branch_id ?? null, op.note ?? '', { quote: op.quote ?? '', line: null }, true)
         setComments((all) => [...all, c])
         last = existing
         continue
@@ -719,8 +718,8 @@ export function ProjectPage() {
     canComment: !!session,
     canResolve: canEdit,
     isOwner,
-    onAdd: async (body: string, d: { quote: string; line: number | null }, branchId: string | null) => {
-      const c = branchId ? await addBranchComment(block.id, branchId, body, d.quote, d.line) : await addComment(block.id, body, d.quote, d.line)
+    onAdd: async (body: string, d: CommentAnchor, branchId: string | null) => {
+      const c = await addCommentAt(block.id, branchId, body, d)
       setComments((all) => [...all, c])
       notify()
     },

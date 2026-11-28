@@ -300,8 +300,12 @@ function validateWrite(blocks: Block[], branches: BranchRow[], comments: Comment
       const branch = bid ? branches.find((x) => (x.id === bid || x.id.startsWith(bid)) && x.block_id === block.id) : undefined
       if (bid && !branch) return { error: `${where}: that block has no branch ${bid}` }
       const quote = (str('quote') ?? '').trim().split('\n')[0].slice(0, 2000)
-      const text = branch ? branch.body + JSON.stringify(branch.script ?? '') + block.body : block.body
+      // A drama block's body is generated from its script, so it holds the visible text; a drama branch's is its elements' text.
+      const text = branch ? (branch.script ? (branch.script.elements ?? []).map((e) => Object.values(e).filter((v) => typeof v === 'string').join(' ')).join('\n') : branch.body) : block.body
       if (quote && !text.includes(quote)) return { error: `${where}: the quote must be copied exactly from the text; "${quote.slice(0, 60)}" isn't in it` }
+      // A comment attaches to the passage's text, so the quote has to point at one place.
+      const copies = quote ? text.split(quote).length - 1 : 0
+      if (copies > 1) return { error: `${where}: "${quote.slice(0, 60)}" appears ${copies} times. Quote a longer or different phrase that appears only once, so the comment lands in the right place.` }
       ops.push({ action: 'comment', block_id: block.id, kind: block.kind, title: block.title, branch_id: branch?.id, branch_name: branch?.name, quote, note })
     } else if (op.action === 'resolve') {
       const ids = (Array.isArray(op.comment_ids) ? op.comment_ids : []).map(String)

@@ -3,7 +3,10 @@ import { Check, MessageSquare, RotateCcw, Trash2, X } from 'lucide-react'
 import type { Comment } from '../lib/supabase'
 import { timeAgo } from '../lib/util'
 
-export type CommentDraft = { quote: string; line: number | null }
+export type CommentDraft = { quote: string; line: number | null; prefix?: string; suffix?: string }
+export type Anchor = { quote: string; prefix?: string; suffix?: string }
+
+const CONTEXT = 32
 
 type ThreadProps = {
   comments: Comment[]
@@ -136,7 +139,7 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
  * The quote is the selected text; the line is where it first appears in the block's text.
  */
 export function useSelectionComment(body: RefObject<HTMLElement | null>, source: string, enabled: boolean) {
-  const [pick, setPick] = useState<{ quote: string; line: number | null; x: number; y: number } | null>(null)
+  const [pick, setPick] = useState<(CommentDraft & { x: number; y: number }) | null>(null)
   useEffect(() => {
     if (!enabled) return setPick(null)
     const onUp = () =>
@@ -146,9 +149,10 @@ export function useSelectionComment(body: RefObject<HTMLElement | null>, source:
         if (!sel || sel.isCollapsed || !el || !sel.rangeCount || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode)) return setPick(null)
         const quote = sel.toString().trim().replace(/\s+\n/g, '\n').slice(0, 2000)
         if (!quote) return setPick(null)
-        const rect = sel.getRangeAt(0).getBoundingClientRect()
+        const range = sel.getRangeAt(0)
+        const rect = range.getBoundingClientRect()
         const host = el.getBoundingClientRect()
-        setPick({ quote, line: lineOf(source, quote), x: rect.right - host.left, y: rect.top - host.top })
+        setPick({ quote, line: lineOf(source, quote), ...contextOf(el, range, quote), x: rect.right - host.left, y: rect.top - host.top })
       })
     document.addEventListener('pointerup', onUp)
     document.addEventListener('keyup', onUp)
@@ -177,55 +181,97 @@ function paintHighlights() {
 }
 
 /** Marks every open comment's passage in the block with the CSS Custom Highlight API (where supported). */
-export function useCommentHighlights(body: RefObject<HTMLElement | null>, blockId: string, quotes: string[], deps: unknown) {
+export function useCommentHighlights(body: RefObject<HTMLElement | null>, blockId: string, anchors: Anchor[], deps: unknown) {
+  const key = anchors.map((a) => `${a.prefix ?? ''}\u0001${a.quote}\u0001${a.suffix ?? ''}`).join('\u0000')
   useEffect(() => {
     const registry = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights
     const HighlightCtor = (window as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight
     const el = body.current
     if (!registry || !HighlightCtor || !el) return
-    const ranges: Range[] = []
-    for (const q of quotes) {
-      const needle = q.split('\n')[0].trim()
-      if (needle.length < 2) continue
-      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
-      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-        const at = n.textContent?.indexOf(needle) ?? -1
-        if (at >= 0) {
-          const r = document.createRange()
-          r.setStart(n, at)
-          r.setEnd(n, at + needle.length)
-          ranges.push(r)
-          break
-        }
-      }
-    }
-    blockRanges.set(blockId, ranges)
+    blockRanges.set(blockId, anchors.map((a) => findQuote(el, a)).filter((r): r is Range => !!r))
     paintHighlights()
     return () => {
       blockRanges.delete(blockId)
       paintHighlights()
     }
-  }, [body, blockId, quotes.join('\u0000'), deps])
+  }, [body, blockId, key, deps])
+}
+
+// ---- Finding a passage --------------------------------------------------------------
+// A passage is matched on the block's visible text (all its text nodes joined). The quote alone can
+// appear more than once, so each copy is scored by how much of the text just before and after it
+// matches what surrounded the selection when the comment was made; the best copy wins (the first
+// one on a tie, which is also what older comments without context get).
+
+function textIndex(container: HTMLElement) {
+  const nodes: { node: Text; start: number }[] = []
+  let text = ''
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
+  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+    nodes.push({ node: n, start: text.length })
+    text += n.data
+  }
+  return { text, nodes }
+}
+
+function rangeAt(nodes: { node: Text; start: number }[], from: number, to: number): Range | null {
+  // The start belongs to the node it falls inside; the end to the node it closes.
+  const a = nodes.find(({ node, start }) => from >= start && from < start + node.data.length)
+  const b = nodes.find(({ node, start }) => to > start && to <= start + node.data.length)
+  if (!a || !b) return null
+  const r = document.createRange()
+  r.setStart(a.node, from - a.start)
+  r.setEnd(b.node, to - b.start)
+  return r
+}
+
+const needleOf = (quote: string) => quote.split('\n')[0].trim()
+const squash = (s: string) => s.replace(/\s+/g, ' ')
+
+/** How many characters match, walking outward from the passage (backwards for the prefix). */
+function overlap(a: string, b: string, backwards: boolean) {
+  const x = squash(a)
+  const y = squash(b)
+  let n = 0
+  while (n < x.length && n < y.length && (backwards ? x[x.length - 1 - n] === y[y.length - 1 - n] : x[n] === y[n])) n++
+  return n
+}
+
+/** The text before and after a selected passage, saved with a new comment. */
+function contextOf(container: HTMLElement, range: Range, quote: string) {
+  const { text } = textIndex(container)
+  const before = document.createRange()
+  before.setStart(container, 0)
+  before.setEnd(range.startContainer, range.startOffset)
+  const selStart = before.toString().length
+  const needle = needleOf(quote)
+  let at = text.indexOf(needle, selStart)
+  if (at < 0) at = selStart
+  return { prefix: text.slice(Math.max(0, at - CONTEXT), at), suffix: text.slice(at + needle.length, at + needle.length + CONTEXT) }
+}
+
+/** The range of a comment's passage inside a container: the copy that best matches its context. */
+export function findQuote(container: HTMLElement, anchor: Anchor | string): Range | null {
+  const a = typeof anchor === 'string' ? { quote: anchor } : anchor
+  const needle = needleOf(a.quote)
+  if (needle.length < 2) return null
+  const { text, nodes } = textIndex(container)
+  let best = -1
+  let bestScore = -1
+  for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + 1)) {
+    const score =
+      (a.prefix ? overlap(text.slice(Math.max(0, at - CONTEXT * 2), at), a.prefix, true) : 0) +
+      (a.suffix ? overlap(text.slice(at + needle.length, at + needle.length + CONTEXT * 2), a.suffix, false) : 0)
+    if (score > bestScore) {
+      best = at
+      bestScore = score
+    }
+    if (!a.prefix && !a.suffix) break
+  }
+  return best < 0 ? null : rangeAt(nodes, best, best + needle.length)
 }
 
 // ---- Jumping to a comment -----------------------------------------------------------
-
-/** The text range of a quote inside a container (first line of the quote, first match). */
-export function findQuote(container: HTMLElement, quote: string): Range | null {
-  const needle = quote.split('\n')[0].trim()
-  if (needle.length < 2) return null
-  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    const at = n.textContent?.indexOf(needle) ?? -1
-    if (at >= 0) {
-      const r = document.createRange()
-      r.setStart(n, at)
-      r.setEnd(n, at + needle.length)
-      return r
-    }
-  }
-  return null
-}
 
 const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
@@ -251,8 +297,8 @@ function afterScroll(done: () => void) {
  * Scrolls a commented passage into view and draws a pulsing marker over it, or pulses the whole
  * block for a block comment (or when the passage has since been edited away).
  */
-export function jumpToComment(block: HTMLElement, body: HTMLElement | null, quote: string) {
-  const range = body && quote ? findQuote(body, quote) : null
+export function jumpToComment(block: HTMLElement, body: HTMLElement | null, anchor: Anchor) {
+  const range = body && anchor.quote ? findQuote(body, anchor) : null
   const target = range?.startContainer.parentElement ?? block
   target.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: range ? 'center' : 'start' })
   afterScroll(() => {

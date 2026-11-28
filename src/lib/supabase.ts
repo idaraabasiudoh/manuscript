@@ -358,6 +358,9 @@ export type Comment = {
   branchId: string | null
   /** The passage the comment is about; empty for a comment on the whole block. */
   quote: string
+  /** Text just before and after the passage when it was selected, to tell repeated copies apart. */
+  prefix?: string
+  suffix?: string
   line: number | null
   body: string
   resolved: boolean
@@ -371,8 +374,12 @@ export type Comment = {
 export const listComments = (project: string) => rpc<Comment[]>('list_comments', { p_id: project })
 export const addComment = (block: string, body: string, quote = '', line: number | null = null) =>
   rpc<Comment>('add_comment', { p_block: block, p_body: body, p_quote: quote, p_line: line })
-export const addManuComment = (block: string, branch: string | null, body: string, quote = '') =>
-  rpc<Comment>('add_manu_comment', { p_block: block, p_branch: branch, p_body: body, p_quote: quote, p_line: null })
+export type CommentAnchor = { quote: string; line: number | null; prefix?: string; suffix?: string }
+/** Adds a comment on Main (branch null) or a branch, anchored to a passage with its surrounding text. */
+export const addCommentAt = (block: string, branch: string | null, body: string, a: CommentAnchor, manu = false) =>
+  rpc<Comment>('add_comment_at', {
+    p_block: block, p_branch: branch, p_body: body, p_quote: a.quote, p_line: a.line, p_prefix: a.prefix ?? '', p_suffix: a.suffix ?? '', p_manu: manu,
+  })
 export const resolveComment = (id: string, resolved: boolean) => rpc<void>('resolve_comment', { p_id: id, p_resolved: resolved })
 export const removeComment = (id: string) => rpc<void>('delete_comment', { p_id: id })
 
