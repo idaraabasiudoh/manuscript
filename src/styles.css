@@ -1726,10 +1726,6 @@ a.res-title svg { color: var(--muted); }
     transition: top 0.18s ease, transform 0.15s;
   }
   .comment-margin .comment-form.in-margin { padding: 10px; border-radius: 12px; box-shadow: var(--shadow); }
-  /* A small tick on the left edge points back at the line. */
-  .comment-margin > .comment.in-margin::before {
-    content: ''; position: absolute; left: -7px; top: 14px; width: 12px; height: 2px; border-radius: 2px; background: #f5c84c;
-  }
 }
 @media (min-width: 1560px) and (prefers-reduced-motion: reduce) {
   .comment-margin > .comment.in-margin, .comment-margin .comment-form.in-margin { transition: none; }
