@@ -102,11 +102,15 @@ export function BlockView({ block, index, editing, reading, onEdit, onPatch, onD
     if (isEditing) onEdit(false)
     setActiveId(id)
   }
-  const [threadOpen, setThreadOpen] = useState(false)
+  const [threadChoice, setThreadOpen] = useState<boolean | null>(null)
+  // In Read mode a block's comments show without asking (until closed); in Edit mode they open on demand.
   const [draft, setDraft] = useState<CommentDraft | null>(null)
   const [pick, clearPick] = useSelectionComment(bodyRef, block.body, !isEditing && commenting.canComment)
   const viewComments = commenting.comments.filter((c) => (c.branchId ?? null) === (active?.id ?? null))
   const openComments = viewComments.filter((c) => !c.resolved && !c.parentId)
+  const threadOpen = threadChoice ?? (reading && openComments.length > 0)
+  // Switching between Read and Edit goes back to that mode's default.
+  useEffect(() => setThreadOpen(null), [reading])
   useCommentHighlights(bodyRef, block.id, isEditing ? [] : openComments.filter((c) => c.quote), block.body)
   const startComment = (d: CommentDraft | null) => {
     setDraft(d)
