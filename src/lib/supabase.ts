@@ -8,8 +8,16 @@ export const isConfigured = Boolean(SUPABASE_URL && SUPABASE_KEY)
 export const BUCKET = 'project-files'
 export const MAX_UPLOAD = 50 * 1024 * 1024
 
+/** Some in-app browsers block or wipe localStorage; keep the session in memory there instead of crashing. */
+const memory = new Map<string, string>()
+const safeStorage = {
+  getItem: (k: string) => { try { return localStorage.getItem(k) ?? memory.get(k) ?? null } catch { return memory.get(k) ?? null } },
+  setItem: (k: string, v: string) => { memory.set(k, v); try { localStorage.setItem(k, v) } catch { /* memory only */ } },
+  removeItem: (k: string) => { memory.delete(k); try { localStorage.removeItem(k) } catch { /* memory only */ } },
+}
+
 export const supabase = createClient(SUPABASE_URL || 'http://localhost', SUPABASE_KEY || 'missing', {
-  auth: { persistSession: true, autoRefreshToken: true, storageKey: 'manuscript-auth', detectSessionInUrl: false },
+  auth: { persistSession: true, autoRefreshToken: true, storageKey: 'manuscript-auth', detectSessionInUrl: false, storage: safeStorage },
 })
 
 /** Bearer token for our own fetches: the signed-in user's access token, or the public key for visitors. */

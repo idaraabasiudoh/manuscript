@@ -4,8 +4,9 @@ import { BranchBanner, BranchBar, BranchBody, CompareDialog, ConfirmDialog, NewB
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { downloadUrl, isTextKind, publicUrl, unfurl, type Block, type BlockPatch, type LinkData, type ResourceItem, type Comment } from '../lib/supabase'
-import { CommentThread, findQuote, jumpToComment, usePhone, useCommentHighlights, useSelectionComment, type CommentDraft } from './Comments'
+import { CommentThread, findQuote, hoverHighlight, jumpToComment, pingRange, useCommentHighlights, useSelectionComment, type CommentDraft } from './Comments'
 import { KINDS, TEMPLATES } from '../lib/templates'
+import { captureAnchor, restoreAnchor } from '../lib/scrollAnchor'
 import { formatBytes, pad, wordCount } from '../lib/util'
 import { ArrowUp, Check, Close, Download, External, Grip, KindIcon, Pencil, Plus, Spark, Trash } from './Icons'
 import { isScript, parseScript, toText, type Script } from '../lib/script'
@@ -111,16 +112,22 @@ export function BlockView({ block, index, editing, reading, onEdit, onPatch, onD
   const viewComments = commenting.comments.filter((c) => (c.branchId ?? null) === (active?.id ?? null))
   const openComments = viewComments.filter((c) => !c.resolved && !c.parentId)
   // Comments show whenever the block isn't being edited (until closed); while editing, only on demand.
-  const phone = usePhone()
-  /** Phones: the comments on the line that was tapped (null = all of the block's). */
-  const [only, setOnly] = useState<string[] | null>(null)
-  // Phones open comments on demand (a sheet); elsewhere they show whenever the block isn't being edited.
-  const threadOpen = threadChoice ?? (!isEditing && !phone && openComments.length > 0)
+  /** The open comments whose passage is under a point, with their ranges. */
+  const commentsAt = (x: number, y: number) => {
+    const out: { c: Comment; r: Range }[] = []
+    if (isEditing || !bodyRef.current) return out
+    for (const c of openComments) {
+      const r = c.quote ? findQuote(bodyRef.current, c) : null
+      if (r && [...r.getClientRects()].some((b) => x >= b.left - 2 && x <= b.right + 2 && y >= b.top - 2 && y <= b.bottom + 2)) out.push({ c, r })
+    }
+    return out
+  }
+  const hovering = useRef(false)
+  const threadOpen = threadChoice ?? (!isEditing && openComments.length > 0)
   // Starting or stopping an edit goes back to that state's default.
   useEffect(() => setThreadOpen(null), [isEditing])
   useCommentHighlights(bodyRef, block.id, isEditing ? [] : openComments.filter((c) => c.quote), block.body)
   const startComment = (d: CommentDraft | null) => {
-    setOnly(null)
     setDraft(d)
     setThreadOpen(true)
     clearPick()
@@ -262,20 +269,52 @@ export function BlockView({ block, index, editing, reading, onEdit, onPatch, onD
           onCompare={() => setComparing({ left: null, right: active.id })}
         />
       )}
+      <div className="block-main">
       <div
         className="block-body"
         ref={bodyRef}
+        onPointerMove={(e) => {
+          if (e.pointerType !== 'mouse' || !openComments.length) return
+          const hit = commentsAt(e.clientX, e.clientY)
+          hoverHighlight(hit.map((h) => h.r))
+          hovering.current = hit.length > 0
+          bodyRef.current?.classList.toggle('over-comment', hit.length > 0)
+        }}
+        onPointerLeave={() => {
+          if (!hovering.current) return
+          hovering.current = false
+          hoverHighlight([])
+          bodyRef.current?.classList.remove('over-comment')
+        }}
         onClick={(e) => {
-          // Phones: tapping a commented line opens its comments.
-          if (!phone || isEditing || !bodyRef.current || !window.getSelection()?.isCollapsed) return
-          const hit = openComments.filter((c) => {
-            const r = c.quote ? findQuote(bodyRef.current!, c) : null
-            return r && [...r.getClientRects()].some((b) => e.clientX >= b.left - 4 && e.clientX <= b.right + 4 && e.clientY >= b.top - 4 && e.clientY <= b.bottom + 4)
-          })
+          // Clicking or tapping a highlighted passage shows its comments beside it.
+          if (!window.getSelection()?.isCollapsed) return
+          const hit = commentsAt(e.clientX, e.clientY)
           if (!hit.length) return
-          setOnly(hit.map((c) => c.id))
-          setDraft(null)
+          // Opening the comments column narrows the text; keep the tapped line where it was.
+          const scroller = bodyRef.current?.closest<HTMLElement>('.doc-scroll')
+          const anchor = scroller && !threadOpen ? captureAnchor(scroller, e.clientY, e.clientX) : null
           setThreadOpen(true)
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              if (anchor && scroller) restoreAnchor(anchor, scroller)
+              // If a card couldn't sit level with its line (others above pushed it down), bring it into view.
+              const first = document.querySelector<HTMLElement>(`#block-${block.id} [data-comment-id="${hit[0].c.id}"]`)
+              const fr = first?.getBoundingClientRect()
+              const away = !!first && !!fr && (fr.top < 60 || fr.top > window.innerHeight - 120)
+              if (away) first!.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+              for (const { c } of hit) {
+                const r = bodyRef.current && findQuote(bodyRef.current, c)
+                if (r && !away) pingRange(r)
+                const card = document.querySelector<HTMLElement>(`#block-${block.id} [data-comment-id="${c.id}"]`)
+                if (!card) continue
+                card.classList.remove('card-flash')
+                void card.offsetWidth
+                card.classList.add('card-flash')
+                setTimeout(() => card.classList.remove('card-flash'), 1200)
+              }
+            }),
+          )
         }}
       >
         {pick && (
@@ -329,6 +368,30 @@ export function BlockView({ block, index, editing, reading, onEdit, onPatch, onD
         {block.kind === 'link' && <LinkBody block={block} editing={isEditing} onPatch={onPatch} onDone={() => onEdit(false)} />}
         {block.kind === 'resources' && <ResourcesBody block={block} editing={isEditing} onPatch={onPatch} />}
         </>}
+      </div>
+      {threadOpen && (
+        <CommentThread
+          comments={viewComments}
+          draft={draft}
+          canComment={commenting.canComment}
+          canResolve={commenting.canResolve}
+          isOwner={commenting.isOwner}
+          onAdd={(body, d) => commenting.onAdd(body, d, active?.id ?? null)}
+          onResolve={commenting.onResolve}
+          onDelete={commenting.onDelete}
+          onReply={commenting.onReply}
+          thinking={commenting.thinking}
+          canAskManu={commenting.canAskManu}
+          people={commenting.people}
+          onClose={() => (setThreadOpen(false), setDraft(null))}
+          onClearDraft={() => setDraft(null)}
+          body={bodyRef}
+          onJump={(c) => {
+            const el = document.getElementById(`block-${block.id}`)
+            if (el) jumpToComment(el, bodyRef.current, c)
+          }}
+        />
+      )}
       </div>
       {branchDialog && (
         <NewBranchDialog
@@ -387,31 +450,6 @@ export function BlockView({ block, index, editing, reading, onEdit, onPatch, onD
             setActiveId(null)
           }}
           onClose={() => setConfirm(null)}
-        />
-      )}
-      {threadOpen && (
-        <CommentThread
-          comments={viewComments}
-          draft={draft}
-          canComment={commenting.canComment}
-          canResolve={commenting.canResolve}
-          isOwner={commenting.isOwner}
-          onAdd={(body, d) => commenting.onAdd(body, d, active?.id ?? null)}
-          onResolve={commenting.onResolve}
-          onDelete={commenting.onDelete}
-          onReply={commenting.onReply}
-          thinking={commenting.thinking}
-          canAskManu={commenting.canAskManu}
-          people={commenting.people}
-          only={only}
-          onShowAll={() => setOnly(null)}
-          onClose={() => (setThreadOpen(false), setDraft(null), setOnly(null))}
-          onClearDraft={() => setDraft(null)}
-          body={bodyRef}
-          onJump={(c) => {
-            const el = document.getElementById(`block-${block.id}`)
-            if (el) jumpToComment(el, bodyRef.current, c)
-          }}
         />
       )}
     </article>

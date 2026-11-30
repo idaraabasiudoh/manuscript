@@ -1,4 +1,3 @@
-import { createPortal } from 'react-dom'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject, type SyntheticEvent } from 'react'
 import { ArrowUp, Check, MessageSquare, Sparkles, RotateCcw, Trash2, X } from 'lucide-react'
 import type { Comment } from '../lib/supabase'
@@ -34,7 +33,6 @@ type ThreadProps = {
   onShowAll?: () => void
 }
 
-const WIDE = '(min-width: 1560px)'
 const PHONE = '(max-width: 640px)'
 const GAP = 8
 
@@ -49,7 +47,6 @@ function useMedia(query: string) {
   }, [query])
   return wide
 }
-const useWide = () => useMedia(WIDE)
 /** Phones: comments open in a sheet over the page instead of under the block. */
 export const usePhone = () => useMedia(PHONE)
 
@@ -59,14 +56,16 @@ export const usePhone = () => useMedia(PHONE)
  * whole block, resolved ones and the box for a new block comment sit at the top. On narrow screens
  * it's one list under the block, in reading order.
  */
-export function CommentThread({ comments, draft, canComment, canResolve, isOwner, onAdd, onResolve, onDelete, onClose, onClearDraft, onJump, body, onReply, thinking, canAskManu, people, only = null, onShowAll }: ThreadProps) {
+export function CommentThread({ comments, draft, canComment, canResolve, isOwner, onAdd, onResolve, onDelete, onClose, onClearDraft, onJump, body, onReply, thinking, canAskManu, people, only = null }: ThreadProps) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showResolved, setShowResolved] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
   const mention = useMentions(text, setText, input, people, canAskManu)
-  const wide = useWide()
+  // The thread always sits beside the text (in the margin on wide screens, in a column inside the
+  // block on narrower ones), each comment level with its line.
+  const wide = true
   const thread = useRef<HTMLElement>(null)
   const stack = useRef<HTMLDivElement>(null)
   const cards = useRef(new Map<string, HTMLElement>())
@@ -166,6 +165,7 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
   const item = (c: Comment, margin = false) => (
     <li
       key={c.id}
+      data-comment-id={c.id}
       {...(margin ? place(c.id) : {})}
       className={`comment jumpable ${c.resolved ? 'resolved' : ''} ${c.manu ? 'by-manu' : ''} ${margin ? 'in-margin' : ''}`}
       role="button"
@@ -293,22 +293,7 @@ export function CommentThread({ comments, draft, canComment, canResolve, isOwner
       )}
     </aside>
   )
-  if (!phone) return panel
-  // Phones have no room beside or under the text: the thread opens as a sheet over the page.
-  return createPortal(
-    <div className="comment-sheet-backdrop" onClick={onClose}>
-      <div className="comment-sheet" role="dialog" aria-modal="true" aria-label="Comments" onClick={(e) => e.stopPropagation()}>
-        <span className="comment-sheet-grip" aria-hidden />
-        {panel}
-        {only && allOpen.length > open.length && (
-          <button className="comment-toggle comment-sheet-all" onClick={onShowAll}>
-            Show all {allOpen.length} comments on this block
-          </button>
-        )}
-      </div>
-    </div>,
-    document.body,
-  )
+  return panel
 }
 
 type Mention = { label: string; insert: string; manu?: boolean }
@@ -518,6 +503,32 @@ function paintHighlights() {
   const HighlightCtor = (window as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight
   if (!registry || !HighlightCtor) return
   registry.set('comment', new HighlightCtor(...[...blockRanges.values()].flat()))
+}
+
+/** The highlighted passages of a block (for hit-testing taps and hovers). */
+export const commentRanges = (blockId: string) => blockRanges.get(blockId) ?? []
+
+/** Marks the passage under the pointer, so it reads as something you can click. */
+export function hoverHighlight(ranges: Range[]) {
+  const registry = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights
+  const HighlightCtor = (window as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight
+  if (!registry || !HighlightCtor) return
+  if (ranges.length) registry.set('comment-hover', new HighlightCtor(...ranges))
+  else registry.delete('comment-hover')
+}
+
+/** A short ripple over a passage, so a tap on it feels answered. */
+export function pingRange(range: Range) {
+  const marks = [...range.getClientRects()]
+    .filter((r) => r.width > 1 && r.height > 1)
+    .map((r) => {
+      const m = document.createElement('span')
+      m.className = 'comment-ping quick'
+      Object.assign(m.style, { left: `${r.left - 3}px`, top: `${r.top - 2}px`, width: `${r.width + 6}px`, height: `${r.height + 4}px` })
+      document.body.appendChild(m)
+      return m
+    })
+  setTimeout(() => marks.forEach((m) => m.remove()), 900)
 }
 
 /** Marks every open comment's passage in the block with the CSS Custom Highlight API (where supported). */

@@ -588,7 +588,17 @@ function QuestionCard({ question, onAnswer }: { question: ChatQuestion; onAnswer
 function Message({ message, onDecide, onAnswer, onRegenerate }: { message: ChatMessage; onDecide: (accept: boolean) => Promise<void>; onAnswer: (text: string) => void; onRegenerate?: () => void }) {
   const [copied, setCopied] = useState(false)
   const copy = async () => {
-    await navigator.clipboard.writeText(message.content)
+    const ok = await (navigator.clipboard?.writeText(message.content).then(() => true, () => false) ?? Promise.resolve(false))
+    if (!ok) {
+      // In-app browsers often block the clipboard API; fall back to a selected textarea.
+      const el = document.createElement('textarea')
+      el.value = message.content
+      el.style.cssText = 'position:fixed;top:0;left:0;opacity:0'
+      document.body.appendChild(el)
+      el.select()
+      try { document.execCommand('copy') } catch { /* nothing else to try */ }
+      el.remove()
+    }
     setCopied(true)
     setTimeout(() => setCopied(false), 1500)
   }

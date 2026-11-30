@@ -1,6 +1,7 @@
 import { StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { InAppBanner } from './components/InAppBanner'
 import { UsernameSetup } from './components/AuthCard'
 import { AuthProvider, useAuth } from './lib/auth'
 import { isConfigured } from './lib/supabase'
@@ -31,6 +32,7 @@ function UsernameGate({ children }: { children: ReactNode }) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
+    <InAppBanner />
     {isConfigured ? (
       <AuthProvider>
         <UsernameGate>

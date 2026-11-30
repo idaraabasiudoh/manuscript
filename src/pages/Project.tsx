@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { ArrowLeft, Lock, Mic, Settings } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { BlockView } from '../components/Block'
@@ -46,6 +46,7 @@ import { audioMeta } from '../lib/audio'
 import { isScript, normalizeScript, toText, uid as newId, type Script } from '../lib/script'
 import { startBranch, swapIn, tailPatch, type Branch } from '../lib/branches'
 import { KINDS, PALETTE } from '../lib/templates'
+import { captureAnchor, restoreAnchor, type Anchor } from '../lib/scrollAnchor'
 import { between, blockSlug, forgetProject, load, NAME_RE, pad, plural, rememberProject, save, timeAgo, wordCount } from '../lib/util'
 
 const KIND_MIME = 'application/x-manuscript-kind'
@@ -69,7 +70,7 @@ export function ProjectPage() {
   const [shareOpen, setShareOpen] = useState(false)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<Set<string>>(new Set())
-  const [reading, setReading] = useState(false)
+  const [reading, setReading] = useState(true)
   const [focusId, setFocusId] = useState<string>()
   /** Which branch each block is showing (missing/null = Main). */
   const [viewing, setViewing] = useState<Record<string, string | null>>({})
@@ -131,6 +132,7 @@ export function ProjectPage() {
     setStatus('loading')
     setProject(null)
     setEditing(new Set())
+    setReading(true)
     openProject(id)
       .then((r) => {
         if (cancelled) return
@@ -351,7 +353,53 @@ export function ProjectPage() {
     notify()
   }
 
+  // Keeping the writer's place across a switch between reading and editing: note the words in the
+  // middle of the view (or where they double-clicked) before, put them back at the same height after.
+  const pendingAnchor = useRef<Anchor | null>(null)
+  const lastDblClick = useRef<{ x: number; y: number; at: number } | null>(null)
+  useEffect(() => {
+    const on = (e: MouseEvent) => (lastDblClick.current = { x: e.clientX, y: e.clientY, at: Date.now() })
+    document.addEventListener('dblclick', on, true)
+    return () => document.removeEventListener('dblclick', on, true)
+  }, [])
+  const keepPlace = () => {
+    const scroller = scrollRef.current
+    if (!scroller) return
+    const d = lastDblClick.current
+    const fresh = d && Date.now() - d.at < 600
+    pendingAnchor.current = captureAnchor(scroller, fresh ? d.y : undefined, fresh ? d.x : undefined)
+    lastDblClick.current = null
+  }
+  useLayoutEffect(() => {
+    const a = pendingAnchor.current
+    const scroller = scrollRef.current
+    if (!a || !scroller) return
+    pendingAnchor.current = null
+    restoreAnchor(a, scroller)
+    // Editors size themselves and the comment columns settle over the next frames; follow them.
+    let frames = 0
+    let raf = requestAnimationFrame(function again() {
+      restoreAnchor(a, scroller)
+      if (++frames < 6) raf = requestAnimationFrame(again)
+    })
+    const late = setTimeout(() => restoreAnchor(a, scroller), 300)
+    return () => (cancelAnimationFrame(raf), clearTimeout(late))
+  }, [editing, reading])
+
+  /** Page-wide Edit: every block opens for editing. Read: every block closes (saving first). */
+  const setMode = (read: boolean) => {
+    keepPlace()
+    if (read) {
+      editing.forEach((blockId) => flush(blockId))
+      setEditing(new Set())
+    } else {
+      setEditing(new Set((project?.blocks ?? []).filter((b) => b.kind !== 'file').map((b) => b.id)))
+    }
+    setReading(read)
+  }
+
   const setBlockEditing = (blockId: string, on: boolean) => {
+    keepPlace()
     setEditing((s) => {
       const next = new Set(s)
       if (on) next.add(blockId)
@@ -946,10 +994,10 @@ export function ProjectPage() {
             </span>
           ) : (
             <div className="segmented" role="group" aria-label="Mode">
-              <button className={reading ? 'on' : ''} onClick={() => setReading(true)} title="Reader mode — hide editing tools">
+              <button className={reading ? 'on' : ''} onClick={() => setMode(true)} title="Read mode — close every block and hide editing tools">
                 <Eye width={14} height={14} /> <span className="hide-sm">Read</span>
               </button>
-              <button className={!reading ? 'on' : ''} onClick={() => setReading(false)} title="Edit mode">
+              <button className={!reading ? 'on' : ''} onClick={() => setMode(false)} title="Edit mode — open every block for editing">
                 <Pencil width={14} height={14} /> <span className="hide-sm">Edit</span>
               </button>
             </div>
