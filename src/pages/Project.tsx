@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
-import { ArrowLeft, Lock, Mic, Settings } from 'lucide-react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ArrowLeft, FileText, Images, Lock, Mic, Settings } from 'lucide-react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Moodboard } from '../components/Moodboard'
 import { BlockView } from '../components/Block'
 import { Chat } from '../components/Chat'
 import { Close, Eye, KindIcon, Logo, Menu, Pencil, Plus, Share, Trash, ThemeToggle } from '../components/Icons'
@@ -60,8 +61,13 @@ const VOICE = 'voice'
 type Upload = { id: string; name: string; progress: number; error?: string }
 
 export function ProjectPage() {
-  const { id = '', blockId } = useParams()
+  const { id = '', blockId, itemSlug } = useParams()
   const navigate = useNavigate()
+  /** The moodboard (/:project/board) instead of the pages. */
+  const onBoard = useLocation().pathname.split('/')[2] === 'board'
+  const [boardTick, setBoardTick] = useState(0)
+  /** Comment threads waiting on a Manu AI reply (kept above the early returns: hooks must always run). */
+  const [thinking, setThinking] = useState<Set<string>>(new Set())
 
   const [project, setProject] = useState<Project | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'invalid' | 'deleted' | 'error' | 'denied' | 'sign-in' | 'reserved'>('loading')
@@ -205,6 +211,7 @@ export function ProjectPage() {
     if (status !== 'ready') return
     const ch = supabase.channel(`project:${id}`, { config: { broadcast: { self: false } } })
     ch.on('broadcast', { event: 'changed' }, () => {
+      setBoardTick((t) => t + 1)
       clearTimeout(refreshTimer.current)
       refreshTimer.current = setTimeout(refresh, 250)
     })
@@ -492,7 +499,7 @@ export function ProjectPage() {
   }, [])
 
   const onDragOver = (e: DragEvent) => {
-    if (reading || fullBlock || projectRef.current?.role === 'viewer') return
+    if (reading || fullBlock || onBoard || projectRef.current?.role === 'viewer') return
     const kind = dragKind(e)
     if (!kind) return
     e.preventDefault()
@@ -508,7 +515,7 @@ export function ProjectPage() {
   const onDrop = (e: DragEvent) => {
     const kind = dragKind(e)
     setDrop(null)
-    if (!kind || reading || fullBlock || projectRef.current?.role === 'viewer') return
+    if (!kind || reading || fullBlock || onBoard || projectRef.current?.role === 'viewer') return
     e.preventDefault()
     const index = dropIndex(e)
     if (kind === 'palette') {
@@ -769,7 +776,6 @@ export function ProjectPage() {
   })
 
   /** Threads where Manu AI is writing a reply. */
-  const [thinking, setThinking] = useState<Set<string>>(new Set())
   const replyTo = async (thread: Comment, body: string) => {
     const reply = await addReply(thread.id, body)
     setComments((all) => [...all, reply])
@@ -988,7 +994,17 @@ export function ProjectPage() {
               <ThemeToggle />
             </>
           )}
-          {project && !canEdit ? (
+          {project && !blockId && (
+            <div className="segmented view-switch" role="group" aria-label="View">
+              <button className={!onBoard ? 'on' : ''} onClick={() => onBoard && navigate(`/${id}`)} title="Pages — the writing">
+                <FileText size={14} strokeWidth={1.9} /> <span className="hide-sm">Pages</span>
+              </button>
+              <button className={onBoard ? 'on' : ''} onClick={() => !onBoard && navigate(`/${id}/board`)} title="Moodboard — reference pictures and videos">
+                <Images size={14} strokeWidth={1.9} /> <span className="hide-sm">Moodboard</span>
+              </button>
+            </div>
+          )}
+          {onBoard ? null : project && !canEdit ? (
             <span className="view-only" title="You can view this project but not change it">
               <Eye width={14} height={14} /> <span className="hide-sm">View only</span>
             </span>
@@ -1022,6 +1038,25 @@ export function ProjectPage() {
                 </div>
               ))}
             </div>
+          ) : onBoard ? (
+            <Moodboard
+              project={id}
+              canEdit={canEdit}
+              openSlug={itemSlug}
+              tick={boardTick}
+              onOpen={(slug) => navigate(slug ? `/${id}/board/${slug}` : `/${id}/board`, { replace: !!itemSlug && !!slug })}
+              onChanged={notify}
+              onFlash={flash}
+              onAsk={
+                canEdit
+                  ? (item) => {
+                      setFocusId(undefined)
+                      setChatOpen(true)
+                      setChatDraft({ text: `Look at “${item.name || 'this'}” on the moodboard (board/${item.id.slice(0, 8)}): `, at: Date.now() })
+                    }
+                  : undefined
+              }
+            />
           ) : blockId ? (
             fullBlock ? (
               <div

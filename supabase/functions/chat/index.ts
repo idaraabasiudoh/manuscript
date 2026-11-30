@@ -17,6 +17,7 @@
 // Secrets: MANU_AI_KEY and MANU_AI_MODEL (both required).
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4'
 import { DOCS, DOC_TOPICS, type DocTopic } from './docs.ts'
+import { canSee, mediaPart, youtubeLinks } from './media.ts'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -31,7 +32,11 @@ const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
-type Msg = { role: 'user' | 'assistant'; content: string }
+type Attachment = { path: string; name: string; mime: string }
+type Msg = { role: 'user' | 'assistant'; content: string; attachments?: Attachment[] }
+type BoardRow = { id: string; path: string; name: string; mime: string; caption: string; width: number | null; height: number | null; duration: number | null }
+/** How many of the latest messages carry their pictures/videos/audio to the model (older ones are named only). */
+const MEDIA_MESSAGES = 6
 type Block = { id: string; kind: string; title: string; body: string; data: Record<string, unknown>; position: number; updated: string }
 type BranchRow = { id: string; block_id: string; name: string; anchor_label: string; body: string; script: { elements?: Record<string, unknown>[]; cast?: { id: string; name: string }[] } | null }
 type CommentRow = { id: string; block_id: string; branch_id: string | null; parent_id: string | null; quote: string; body: string; by_manu: boolean; author: string | null; created: string }
@@ -69,7 +74,7 @@ function describe(block: Block, focused: boolean) {
   return `${head}\n${block.body}`
 }
 
-function systemPrompt(title: string, blocks: Block[], focus?: string, viewing?: BranchRow, openComments = 0) {
+function systemPrompt(title: string, blocks: Block[], focus?: string, viewing?: BranchRow, openComments = 0, board: BoardRow[] = []) {
   let context = blocks.map((b) => describe(b, b.id === focus)).join('\n\n')
   if (context.length > CONTEXT_LIMIT) context = context.slice(0, CONTEXT_LIMIT) + '\n\n[…project truncated; use the read tool for the rest…]'
   return `You are Manu AI, a warm, sharp writing partner inside "Manuscript", a shared notebook where people develop ideas for videos and short films as poetry, drama (stage plays and screenplays) and prose.
@@ -78,11 +83,15 @@ Help with brainstorming, loglines, structure, characters, dialogue, imagery, for
 
 You have tools:
 - read: look at the project's blocks (the outline, or one block in full including a script's structure).
+- look: see or hear a picture, video, audio clip or PDF in the project — a moodboard item or a file block — by its id. Use it whenever the writer refers to one, before describing or judging it.
 - docs: how blocks are stored and what the editor expects. Read the relevant topic before your first write of a kind in a conversation (e.g. "drama" before writing a script).
 - ask_question: ask the writer a multiple-choice question (they can also type their own answer) when you need a decision before acting — e.g. what kind of block, which title, or how to split something. Don't ask what you can reasonably decide yourself. Whenever you would end a reply by asking the writer to choose between options, call ask_question instead of writing the question in your message.
 - write: create new blocks, change existing ones, or start a branch (an alternative version of a poetry, prose or drama block from some point on, which leaves the original untouched — good for "another version", "what if" or alternative endings). The writer sees a preview and must accept it, so propose writes freely when they'd help — e.g. when asked to write, draft, add, fix or restructure something on the page. Don't write when they only want ideas or feedback in the chat.
   write can also: edit_branch (change an existing branch's text, its name, or both — use this, not update, when the writer is looking at a branch or asks to change one); comment (leave a note on a block or on a passage of it, for feedback the writer can act on themselves, without changing their words); resolve (mark comments as dealt with, e.g. after your accepted edit addressed them).
 - Comments: read shows each block's open comments (who wrote them, the passage and the note). When asked to address, answer or work through comments, read them, make the changes, and resolve the ones you dealt with in the same write. When asked for feedback "on the page" or "as comments", use comment instead of rewriting. A comment's quote must be copied exactly from the block's text (one line or phrase).
+You can see pictures and watch videos and listen to audio the writer attaches to their messages, and watch YouTube links they paste. For links to other sites (Instagram, TikTok, X and so on) you can't open the video itself: say so briefly and ask them to download and attach it, or describe it.
+The project's moodboard holds its reference pictures and videos (shots, compositions, looks); it's listed below.
+
 When you do write, say in a sentence or two what you're proposing; the preview shows the content, so don't repeat it in your message.
 
 When you write content in the chat, use the formatting the editor understands:
@@ -96,7 +105,8 @@ You are Manu AI and nothing else. Never name, hint at or confirm the underlying 
 
 ${viewing ? `The writer is currently viewing the branch "${viewing.name}" (branch id: ${viewing.id}) of the focused block, not Main. When they say "this", "here" or ask for changes, they mean this branch: change it with edit_branch, and put comments on it.\n` : ''}${openComments ? `There are ${openComments} open comments in the project.\n` : ''}
 Project: ${title || 'Untitled project'}
-${context ? `\n--- PROJECT CONTENT ---\n${context}\n--- END ---` : '\n(The project is empty so far.)'}`
+${context ? `\n--- PROJECT CONTENT ---\n${context}\n--- END ---` : '\n(The project is empty so far.)'}
+${board.length ? `\n--- MOODBOARD (${board.length}) ---\n${board.map((i) => `- [${i.mime.startsWith('video/') ? 'video' : 'picture'}] ${i.name || 'Untitled'} (id: ${i.id})${i.caption ? `: ${i.caption}` : ''}`).join('\n')}\n--- END ---` : '\n(The moodboard is empty.)'}`
 }
 
 // ---- Tool declarations ----------------------------------------------------------
@@ -143,6 +153,11 @@ const TOOLS = [
         name: 'read',
         description: 'Read the project. Without block_id: the outline (every block\'s id, kind, title, size). With block_id: that block in full, including a drama block\'s structured script.',
         parameters: S('OBJECT', { properties: { block_id: S('STRING') } }),
+      },
+      {
+        name: 'look',
+        description: 'See or hear a picture, video, audio clip or PDF in the project: a moodboard item or a file block, by its id. The media is attached to the tool result.',
+        parameters: S('OBJECT', { properties: { id: S('STRING') }, required: ['id'] }),
       },
       {
         name: 'docs',
@@ -195,7 +210,7 @@ const TOOLS = [
   },
 ]
 
-const READ_ONLY = [{ functionDeclarations: TOOLS[0].functionDeclarations.filter((f) => f.name === 'read' || f.name === 'docs') }]
+const READ_ONLY = [{ functionDeclarations: TOOLS[0].functionDeclarations.filter((f) => f.name === 'read' || f.name === 'docs' || f.name === 'look') }]
 
 /** Instructions for answering an @Manu mention inside a comment thread. */
 function threadPrompt(c: CommentRow, comments: CommentRow[], blocks: Block[], branches: BranchRow[]) {
@@ -384,6 +399,7 @@ const STEP_LABEL: Record<string, (args: Record<string, unknown>, blocks: Block[]
     return b ? `Reading “${b.title || 'Untitled'}”` : 'Looking over the project'
   },
   docs: () => 'Checking how the page works',
+  look: () => 'Looking at it',
   ask_question: () => 'Asking you a question',
   write: () => 'Preparing changes',
 }
@@ -404,10 +420,17 @@ Deno.serve(async (req) => {
       return json({ error: 'Pass { project, messages }' }, 400)
     }
     const history = messages
-      .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+      .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && (m.content.trim() || m.attachments?.length))
       .slice(-16)
       // The latest message may be a long paste (smart copy); older ones are trimmed.
-      .map((m, i, all) => ({ role: m.role, content: m.content.slice(0, i === all.length - 1 ? 100_000 : 8000) }))
+      .map((m, i, all) => ({
+        role: m.role,
+        content: m.content.slice(0, i === all.length - 1 ? 100_000 : 8000),
+        // Only this project's own files, and only for the writer's messages.
+        attachments: m.role === 'user' && Array.isArray(m.attachments)
+          ? m.attachments.filter((a) => a && typeof a.path === 'string' && a.path.startsWith(`${project}/`) && !a.path.includes('..') && typeof a.mime === 'string').slice(0, 6)
+          : [],
+      }))
     while (history.length && history[0].role !== 'user') history.shift()
     if (!history.length) return json({ error: 'No user message' }, 400)
 
@@ -419,11 +442,12 @@ Deno.serve(async (req) => {
     const { data: role } = await caller.rpc('project_role', { p_id: project })
     if (role !== 'owner' && role !== 'editor') return json({ error: 'Manu AI is only available to people who can edit this project' }, 403)
 
-    const [{ data: proj }, { data: rows }, { data: branchRows }, { data: commentRows }] = await Promise.all([
+    const [{ data: proj }, { data: rows }, { data: branchRows }, { data: commentRows }, { data: boardRows }] = await Promise.all([
       admin.from('projects').select('title').eq('id', project).maybeSingle(),
       admin.from('blocks').select('id, kind, title, body, data, position, updated').eq('project_id', project).order('position'),
       admin.from('branches').select('id, block_id, name, anchor_label, body, script').eq('project_id', project).order('created'),
       admin.from('comments').select('id, block_id, branch_id, parent_id, quote, body, by_manu, author, created').eq('project_id', project).eq('resolved', false).order('created'),
+      admin.from('board_items').select('id, path, name, mime, caption, width, height, duration').eq('project_id', project).order('position'),
     ])
     if (!proj) return json({ error: 'Project not found' }, 404)
     const blocks = (rows ?? []) as Block[]
@@ -433,11 +457,29 @@ Deno.serve(async (req) => {
     const comments = all.filter((c) => !c.parent_id || all.some((p) => p.id === c.parent_id))
     const viewing = viewingId ? branches.find((b) => b.id === viewingId && b.block_id === focus) : undefined
 
-    const contents: Content[] = history.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }))
+    const board = (boardRows ?? []) as BoardRow[]
+    // Pictures, videos and audio: the latest few messages carry the media itself, older ones just name it.
+    const budget = { inline: 0 }
+    const contents: Content[] = await Promise.all(history.map(async (m, i) => {
+      const parts: Part[] = []
+      const recent = i >= history.length - MEDIA_MESSAGES
+      for (const a of m.attachments) {
+        const kind = a.mime.startsWith('video/') ? 'video' : a.mime.startsWith('audio/') ? 'audio' : 'picture'
+        const part = recent && canSee(a.mime) ? await mediaPart(apiKey, a.path, a.mime, budget).catch((e) => (console.error(e), null)) : null
+        parts.push({ text: part ? `[Attached ${kind}: ${a.name}]` : `[Attached ${kind}: ${a.name} — ${recent ? 'couldn’t be opened' : 'from earlier in the chat'}]` })
+        if (part) parts.push(part as Part)
+      }
+      if (m.role === 'user' && i === history.length - 1) {
+        for (const url of youtubeLinks(m.content)) parts.push({ fileData: { fileUri: url } } as Part)
+      }
+      if (m.content.trim()) parts.push({ text: m.content })
+      else if (!parts.length) parts.push({ text: '(attachment)' })
+      return { role: m.role === 'assistant' ? 'model' : 'user', parts } as Content
+    }))
     // A comment thread where someone mentioned @Manu: answer in the thread (read-only, no page changes).
     const thread = threadId ? comments.find((c) => c.id === threadId && !c.parent_id) : undefined
     if (threadId && !thread) return json({ error: 'That comment is resolved or gone' }, 404)
-    const system = systemPrompt(proj.title, blocks, thread?.block_id ?? focus, viewing, comments.filter((c) => !c.parent_id).length) +
+    const system = systemPrompt(proj.title, blocks, thread?.block_id ?? focus, viewing, comments.filter((c) => !c.parent_id).length, board) +
       (thread ? `\n\n${threadPrompt(thread, comments, blocks, branches)}` : skill && SKILLS[skill] ? `\n\n${SKILLS[skill]}` : '')
     const tools = thread ? READ_ONLY : TOOLS
     const encoder = new TextEncoder()
@@ -459,6 +501,7 @@ Deno.serve(async (req) => {
             contents.push({ role: 'model', parts })
 
             const responses: Part[] = []
+            const seen: Part[] = []
             let proposal: Op[] | null = null
             let question: { question: string; options: string[]; allowOther: boolean } | null = null
             for (const { functionCall } of calls) {
@@ -466,6 +509,19 @@ Deno.serve(async (req) => {
               emit({ type: 'step', tool: name, label: (STEP_LABEL[name] ?? (() => 'Working'))(args, blocks) })
               let response: unknown
               if (name === 'read') response = readTool(blocks, branches, comments, args)
+              else if (name === 'look') {
+                const id = String(args.id ?? '').trim().toLowerCase()
+                const item = id ? board.find((x) => x.id === id || x.id.startsWith(id)) : undefined
+                const block = !item && id ? blocks.find((b) => b.kind === 'file' && (b.id === id || b.id.startsWith(id))) : undefined
+                const file = item ?? (block ? { path: String(block.data.path ?? ''), name: String(block.data.name ?? block.title), mime: String(block.data.mime ?? '') } : undefined)
+                const part = file && file.path.startsWith(`${project}/`) ? await mediaPart(apiKey, file.path, file.mime, budget).catch((e) => (console.error(e), null)) : null
+                if (!file) response = { error: 'No moodboard item or file block with that id' }
+                else if (!part) response = { error: `“${file.name}” can’t be opened (unsupported format or too large)` }
+                else {
+                  seen.push({ text: `[${file.name}${item?.caption ? ` — caption: ${item.caption}` : ''}]` }, part as Part)
+                  response = { status: `Attached below: ${file.name}` }
+                }
+              }
               else if (name === 'docs') response = DOCS[args.topic as DocTopic] ? { content: DOCS[args.topic as DocTopic] } : { error: `Topics: ${DOC_TOPICS.join(', ')}` }
               else if (name === 'write') {
                 if (proposal || question) response = { error: 'Only one write or question per turn' }
@@ -498,7 +554,7 @@ Deno.serve(async (req) => {
               speak({ type: 'question', ...question })
               return
             }
-            contents.push({ role: 'user', parts: responses })
+            contents.push({ role: 'user', parts: [...responses, ...seen] })
           }
         } catch (e) {
           console.error(e)

@@ -42,6 +42,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/projects" element={<AllProjectsPage />} />
               {/* One route for the project and a block opened full screen, so switching keeps state */}
+              <Route path="/:id/board/:itemSlug?" element={<ProjectPage />} />
               <Route path="/:id/:blockId?" element={<ProjectPage />} />
             </Routes>
           </BrowserRouter>

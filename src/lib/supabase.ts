@@ -199,7 +199,10 @@ export type Proposal = { ops: ChatOp[]; status: 'pending' | 'applied' | 'decline
 
 export type ChatQuestion = { question: string; options: string[]; allowOther: boolean; answer?: string }
 
-export type ChatMessage = { role: 'user' | 'assistant'; content: string; proposal?: Proposal; question?: ChatQuestion; steps?: string[]; skill?: string }
+/** A picture, video or audio clip sent to Manu AI in the chat (kept in the project's storage). */
+export type ChatAttachment = { path: string; name: string; mime: string; size: number; width?: number; height?: number }
+
+export type ChatMessage = { role: 'user' | 'assistant'; content: string; proposal?: Proposal; question?: ChatQuestion; steps?: string[]; skill?: string; attachments?: ChatAttachment[] }
 
 export type ChatProgress = { text: string; steps: string[] }
 
@@ -222,6 +225,9 @@ function forModel(m: ChatMessage) {
   return `${m.content}\n\n[Proposed change: ${what}. ${outcome}.]`.trim()
 }
 
+/** The Manu AI function. A local build can point at a test copy (VITE_CHAT_FUNCTION) without touching the live one. */
+const CHAT_FUNCTION = import.meta.env.VITE_CHAT_FUNCTION || 'chat'
+
 /** Runs one agent turn. `onProgress` receives the reply so far and the tool steps taken. */
 export async function chat(
   project: string,
@@ -233,10 +239,10 @@ export async function chat(
   branch?: string,
   comment?: string,
 ): Promise<{ text: string; steps: string[]; ops?: ChatOp[]; question?: ChatQuestion; error?: string }> {
-  const res = await fetch(`${SUPABASE_URL}/functions/v1/chat`, {
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/${CHAT_FUNCTION}`, {
     method: 'POST',
     headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${await bearer()}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ project, messages: messages.map((m) => ({ role: m.role, content: forModel(m) })), focus, skill, branch, comment }),
+    body: JSON.stringify({ project, messages: messages.map((m) => ({ role: m.role, content: forModel(m), attachments: m.attachments?.map(({ path, name, mime }) => ({ path, name, mime })) })), focus, skill, branch, comment }),
     signal,
   })
   if (!res.ok || !res.body) {
@@ -304,7 +310,28 @@ const ACCEPTED: Record<string, string> = {
   gif: 'image/gif',
   webp: 'image/webp',
 }
+/** Extra formats for pictures and videos (Moodboard and chat attachments), including what phones record. */
+const MEDIA: Record<string, string> = {
+  mov: 'video/quicktime',
+  qt: 'video/quicktime',
+  heic: 'image/heic',
+  heif: 'image/heif',
+}
 export const ACCEPT_ATTR = '.pdf,.mp4,.m4v,.mp3,.m4a,.wav,.ogg,.oga,.webm,.png,.jpg,.jpeg,.gif,.webp,application/pdf,video/mp4,audio/*,image/*'
+
+export const MEDIA_ACCEPT = 'image/*,video/*,.heic,.heif,.mov'
+export const CHAT_ACCEPT = `${MEDIA_ACCEPT},audio/*,.mp3,.m4a,.wav,.ogg,.oga`
+
+/** The stored type of a picture, video or audio file, or null if it isn't one we take. */
+export function mediaMime(file: File, audio = false): string | null {
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
+  const type = file.type.split(';')[0]
+  if (ext === 'webm' || type === 'video/webm') return type.startsWith('audio/') ? (audio ? 'audio/webm' : null) : 'video/webm'
+  const mime = MEDIA[ext] ?? (type === 'video/quicktime' ? type : null) ?? mimeFor(file)
+  if (!mime) return null
+  if (mime.startsWith('image/') || mime.startsWith('video/')) return mime
+  return audio && mime.startsWith('audio/') ? mime : null
+}
 
 export function mimeFor(file: File): string | null {
   const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
@@ -320,13 +347,13 @@ export function mimeFor(file: File): string | null {
 }
 
 /** Uploads with XHR so we get progress events (supabase-js doesn't expose them). */
-export async function uploadFile(project: string, file: File, onProgress: (fraction: number) => void): Promise<FileData> {
+export async function uploadFile(project: string, file: File, onProgress: (fraction: number) => void, mimeOverride?: string): Promise<FileData> {
   const token = await bearer()
-  return uploadWithToken(project, file, token, onProgress)
+  return uploadWithToken(project, file, token, onProgress, mimeOverride)
 }
 
-function uploadWithToken(project: string, file: File, token: string, onProgress: (fraction: number) => void): Promise<FileData> {
-  const mime = mimeFor(file)
+function uploadWithToken(project: string, file: File, token: string, onProgress: (fraction: number) => void, mimeOverride?: string): Promise<FileData> {
+  const mime = mimeOverride ?? mimeFor(file)
   if (!mime) return Promise.reject(new Error('Only PDF, MP4 video, audio (MP3, M4A, WAV, OGG, WebM) and images are supported'))
   if (file.size > MAX_UPLOAD) return Promise.reject(new Error('Files must be 50 MB or smaller'))
 
@@ -422,3 +449,31 @@ export const updateBranch = (id: string, patch: BranchPatch) => rpc<Branch>('upd
 export const deleteBranch = (id: string) => rpc<void>('delete_branch', { p_id: id })
 export const addBranchComment = (block: string, branch: string | null, body: string, quote = '', line: number | null = null) =>
   rpc<Comment>('add_branch_comment', { p_block: block, p_branch: branch, p_body: body, p_quote: quote, p_line: line })
+
+// ---- Moodboard ----------------------------------------------------------------
+
+/** A reference picture or video on the project's moodboard. */
+export type BoardItem = {
+  id: string
+  path: string
+  name: string
+  mime: string
+  size: number
+  width: number | null
+  height: number | null
+  duration: number | null
+  caption: string
+  position: number
+  created: string
+  authorName: string
+}
+
+export const listBoard = (project: string) => rpc<BoardItem[]>('list_board', { p_id: project })
+export const addBoardItem = (project: string, f: FileData & { width?: number; height?: number; duration?: number }) =>
+  rpc<BoardItem>('add_board_item', {
+    p_project: project, p_path: f.path, p_name: f.name, p_mime: f.mime, p_size: f.size,
+    p_width: f.width ?? null, p_height: f.height ?? null, p_duration: f.duration ?? null,
+  })
+export const updateBoardItem = (id: string, patch: { caption?: string; position?: number }) =>
+  rpc<BoardItem>('update_board_item', { p_id: id, p_caption: patch.caption ?? null, p_position: patch.position ?? null })
+export const deleteBoardItem = (id: string) => rpc<void>('delete_board_item', { p_id: id })

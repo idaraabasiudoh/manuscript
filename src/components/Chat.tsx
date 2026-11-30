@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from 'react'
 import {
   ArrowUp,
   Check,
@@ -25,13 +25,22 @@ import {
   type LucideIcon,
   CheckCheck,
   MessageSquarePlus,
+  ImagePlus,
+  Music,
+  Play,
+  LoaderCircle,
 } from 'lucide-react'
 import { renderMarkdown } from '../lib/markdown'
-import { chat, type BlockKind, type ChatMessage, type ChatOp, type ChatQuestion, type Proposal, type TextKind } from '../lib/supabase'
+import { CHAT_ACCEPT, MAX_UPLOAD, chat, mediaMime, publicUrl, uploadFile, type ChatAttachment, type BlockKind, type ChatMessage, type ChatOp, type ChatQuestion, type Proposal, type TextKind } from '../lib/supabase'
 import { normalizeScript, toText } from '../lib/script'
 import { KINDS } from '../lib/templates'
 import { load, save } from '../lib/util'
 import { KindIcon, ManuSpark } from './Icons'
+import { isAudio, isVideo, measureMedia } from '../lib/media'
+
+/** A file being attached to the next message. */
+type Pending = { key: string; name: string; mime: string; preview: string; progress: number; done?: ChatAttachment; error?: string }
+const MAX_ATTACH = 6
 
 type BlockRef = { id: string; title: string; kind: BlockKind }
 
@@ -96,6 +105,49 @@ export function Chat({ project, projectTitle, blocks, focus, viewing, open, draf
   const scroller = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const stick = useRef(true)
+  const [attached, setAttached] = useState<Pending[]>([])
+  const [dropping, setDropping] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const uploading = attached.some((a) => !a.done && !a.error)
+  const ready = attached.filter((a) => a.done).map((a) => a.done!)
+
+  /** Uploads pictures, videos and audio for the next message; they stay in the project's storage with the chat. */
+  const attach = (files: File[]) => {
+    const room = MAX_ATTACH - attached.length
+    if (room <= 0) return setError(`You can attach up to ${MAX_ATTACH} files at a time.`)
+    setError('')
+    for (const file of files.slice(0, room)) {
+      const key = crypto.randomUUID()
+      const mime = mediaMime(file, true)
+      const preview = URL.createObjectURL(file)
+      const fail = (msg: string) => setAttached((all) => all.map((a) => (a.key === key ? { ...a, error: msg } : a)))
+      setAttached((all) => [...all, { key, name: file.name, mime: mime ?? file.type, preview, progress: 0 }])
+      if (!mime) { fail('Only pictures, videos and audio'); continue }
+      if (file.size > MAX_UPLOAD) { fail('Over 50 MB'); continue }
+      Promise.all([
+        mime.startsWith('audio/') ? Promise.resolve({} as { width?: number; height?: number }) : measureMedia(file),
+        uploadFile(project, file, (f) => setAttached((all) => all.map((a) => (a.key === key ? { ...a, progress: f } : a))), mime),
+      ]).then(
+        ([size, f]) => setAttached((all) => all.map((a) => (a.key === key ? { ...a, progress: 1, done: { ...f, width: size.width, height: size.height } } : a))),
+        (e) => fail(e instanceof Error ? e.message : 'Upload failed'),
+      )
+    }
+  }
+  const unattach = (key: string) => setAttached((all) => all.filter((a) => (a.key === key ? (URL.revokeObjectURL(a.preview), false) : true)))
+  const onDrop = (e: DragEvent) => {
+    if (!e.dataTransfer.types.includes('Files')) return
+    e.preventDefault()
+    e.stopPropagation()
+    setDropping(false)
+    attach([...e.dataTransfer.files])
+  }
+  const onPaste = (e: ClipboardEvent) => {
+    const files = [...e.clipboardData.files]
+    if (files.length) {
+      e.preventDefault()
+      attach(files)
+    }
+  }
 
   useEffect(() => save(key, messages.slice(-40)), [key, messages])
   useEffect(() => save('chat:wide', wide), [wide])
@@ -203,13 +255,15 @@ export function Chat({ project, projectTitle, blocks, focus, viewing, open, draf
       skillId = slash[1]
       content = slash[2].trim()
     }
-    if (!content || busy) return
+    if ((!content && !ready.length) || busy || uploading) return
     setSkill(undefined)
     // Writing a new message instead of answering a proposal counts as declining it.
     const answered = messages.map((m) => (m.proposal?.status === 'pending' ? { ...m, proposal: { ...m.proposal, status: 'declined' as const } } : m))
     setInput('')
     setPicker(false)
-    run([...answered, { role: 'user', content, skill: skillId }], skillId)
+    const files = ready.length ? ready : undefined
+    setAttached([])
+    run([...answered, { role: 'user', content, skill: skillId, attachments: files }], skillId)
   }
 
   const regenerate = () => {
@@ -272,7 +326,24 @@ export function Chat({ project, projectTitle, blocks, focus, viewing, open, draf
   const empty = messages.length === 0 && !busy
 
   return (
-    <section className={`chat ${wide ? 'wide' : ''} ${busy ? 'busy' : ''}`} aria-label="Manu AI">
+    <section
+      className={`chat ${wide ? 'wide' : ''} ${busy ? 'busy' : ''} ${dropping ? 'dropping' : ''}`}
+      aria-label="Manu AI"
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        e.stopPropagation()
+        setDropping(true)
+      }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDropping(false)}
+      onDrop={onDrop}
+    >
+      {dropping && (
+        <div className="chat-drop" aria-hidden>
+          <ImagePlus size={28} strokeWidth={1.5} />
+          <span>Drop pictures, videos or audio for Manu</span>
+        </div>
+      )}
       <header className="chat-head">
         <div className="chat-id">
           <ManuSpark size={20} />
@@ -400,8 +471,34 @@ export function Chat({ project, projectTitle, blocks, focus, viewing, open, draf
               </button>
             </div>
           )}
+          {attached.length > 0 && (
+            <div className="chat-attach-row">
+              {attached.map((a) => (
+                <div key={a.key} className={`chat-attach ${a.error ? 'failed' : ''}`} title={a.error ?? a.name}>
+                  {isAudio(a.mime) ? (
+                    <span className="chat-attach-audio"><Music size={18} strokeWidth={1.75} /></span>
+                  ) : isVideo(a.mime) ? (
+                    <video src={a.preview} muted playsInline preload="metadata" />
+                  ) : (
+                    <img src={a.preview} alt="" />
+                  )}
+                  {isVideo(a.mime) && !a.error && <span className="chat-attach-badge"><Play size={10} fill="currentColor" strokeWidth={0} /></span>}
+                  {!a.done && !a.error && (
+                    <span className="chat-attach-progress" style={{ '--p': a.progress } as React.CSSProperties}>
+                      <LoaderCircle size={16} className="spin" />
+                    </span>
+                  )}
+                  {a.error && <span className="chat-attach-error">{a.error}</span>}
+                  <button type="button" onClick={() => unattach(a.key)} aria-label={`Remove ${a.name}`}>
+                    <X size={11} strokeWidth={2.25} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           <textarea
             ref={inputRef}
+            onPaste={onPaste}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKeyDown}
@@ -420,12 +517,30 @@ export function Chat({ project, projectTitle, blocks, focus, viewing, open, draf
             >
               <Plus size={20} strokeWidth={1.75} />
             </button>
+            <button
+              type="button"
+              className="chat-icon add"
+              onClick={() => fileInput.current?.click()}
+              data-tip="Add pictures, videos or audio"
+              aria-label="Add pictures, videos or audio"
+            >
+              <ImagePlus size={19} strokeWidth={1.75} />
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept={CHAT_ACCEPT}
+              multiple
+              hidden
+              onChange={(e) => (attach([...(e.target.files ?? [])]), (e.target.value = ''))}
+            />
+            <span className="chat-row-gap" />
             {busy ? (
               <button type="button" className="send stop" onClick={() => abort.current?.abort()} aria-label="Stop" title="Stop">
                 <Square size={12} fill="currentColor" strokeWidth={0} />
               </button>
             ) : (
-              <button className={`send ${input.trim() ? 'ready' : ''}`} disabled={!input.trim()} aria-label="Send" title="Send (Enter)">
+              <button className={`send ${(input.trim() || ready.length) && !uploading ? 'ready' : ''}`} disabled={(!input.trim() && !ready.length) || uploading} aria-label="Send" title={uploading ? 'Waiting for uploads…' : 'Send (Enter)'}>
                 <ArrowUp size={18} strokeWidth={2.25} />
               </button>
             )}
@@ -612,8 +727,9 @@ function Message({ message, onDecide, onAnswer, onRegenerate }: { message: ChatM
     return (
       <div className="msg user">
         {skillById(message.skill) && <span className="msg-skill">{skillById(message.skill)!.name}</span>}
-        <div className="msg-text">{message.content}</div>
-        <div className="msg-actions">{copyButton}</div>
+        {message.attachments?.length ? <Attachments files={message.attachments} /> : null}
+        {message.content && <div className="msg-text">{message.content}</div>}
+        {message.content && <div className="msg-actions">{copyButton}</div>}
       </div>
     )
 
@@ -636,6 +752,25 @@ function Message({ message, onDecide, onAnswer, onRegenerate }: { message: ChatM
           )}
         </div>
       </div>
+    </div>
+  )
+}
+
+/** Pictures, videos and audio sent with a message. */
+function Attachments({ files }: { files: ChatAttachment[] }) {
+  return (
+    <div className={`msg-media n${Math.min(files.length, 3)}`}>
+      {files.map((f) =>
+        isAudio(f.mime) ? (
+          <audio key={f.path} src={publicUrl(f.path)} controls preload="metadata" />
+        ) : isVideo(f.mime) ? (
+          <video key={f.path} src={publicUrl(f.path)} controls playsInline preload="metadata" style={f.width && f.height ? { aspectRatio: `${f.width} / ${f.height}` } : undefined} />
+        ) : (
+          <a key={f.path} href={publicUrl(f.path)} target="_blank" rel="noreferrer">
+            <img src={publicUrl(f.path)} alt={f.name} loading="lazy" style={f.width && f.height ? { aspectRatio: `${f.width} / ${f.height}` } : undefined} />
+          </a>
+        ),
+      )}
     </div>
   )
 }
