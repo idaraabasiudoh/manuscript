@@ -1,5 +1,5 @@
 export function formatBytes(n: number | null | undefined) {
-  if (!n) return '—'
+  if (!n) return '-'
   const units = ['B', 'KB', 'MB', 'GB']
   let i = 0
   while (n >= 1024 && i < units.length - 1) {

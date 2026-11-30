@@ -225,7 +225,7 @@ export function ProjectPage() {
 
   useEffect(() => {
     const name = project ? project.title || id : ''
-    document.title = !project ? 'Manuscript' : fullBlock ? `${fullBlock.title || 'Untitled'} — ${name}` : `${name} — Manuscript`
+    document.title = !project ? 'Manuscript' : fullBlock ? `${fullBlock.title || 'Untitled'} · ${name}` : `${name} · Manuscript`
   }, [project, id, fullBlock])
 
   // Coming back from a full-screen block lands on that block in the project.
@@ -996,10 +996,10 @@ export function ProjectPage() {
           )}
           {project && !blockId && (
             <div className="segmented view-switch" role="group" aria-label="View">
-              <button className={!onBoard ? 'on' : ''} onClick={() => onBoard && navigate(`/${id}`)} title="Pages — the writing">
+              <button className={!onBoard ? 'on' : ''} onClick={() => onBoard && navigate(`/${id}`)} title="Pages: the writing">
                 <FileText size={14} strokeWidth={1.9} /> <span className="hide-sm">Pages</span>
               </button>
-              <button className={onBoard ? 'on' : ''} onClick={() => !onBoard && navigate(`/${id}/board`)} title="Moodboard — reference pictures and videos">
+              <button className={onBoard ? 'on' : ''} onClick={() => !onBoard && navigate(`/${id}/board`)} title="Moodboard: reference pictures and videos">
                 <Images size={14} strokeWidth={1.9} /> <span className="hide-sm">Moodboard</span>
               </button>
             </div>
@@ -1010,10 +1010,10 @@ export function ProjectPage() {
             </span>
           ) : (
             <div className="segmented" role="group" aria-label="Mode">
-              <button className={reading ? 'on' : ''} onClick={() => setMode(true)} title="Read mode — close every block and hide editing tools">
+              <button className={reading ? 'on' : ''} onClick={() => setMode(true)} title="Read mode: close every block and hide editing tools">
                 <Eye width={14} height={14} /> <span className="hide-sm">Read</span>
               </button>
-              <button className={!reading ? 'on' : ''} onClick={() => setMode(false)} title="Edit mode — open every block for editing">
+              <button className={!reading ? 'on' : ''} onClick={() => setMode(false)} title="Edit mode: open every block for editing">
                 <Pencil width={14} height={14} /> <span className="hide-sm">Edit</span>
               </button>
             </div>

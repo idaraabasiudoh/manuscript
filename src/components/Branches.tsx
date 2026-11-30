@@ -306,7 +306,7 @@ export function CompareDialog({
           </select>
         </header>
         <div className="compare-text">
-          {parts.length ? <div className="md" dangerouslySetInnerHTML={{ __html: html(parts) }} /> : <p className="muted">Nothing here — this version leaves it out.</p>}
+          {parts.length ? <div className="md" dangerouslySetInnerHTML={{ __html: html(parts) }} /> : <p className="muted">Nothing here. This version leaves it out.</p>}
         </div>
         <footer>
           {b ? (

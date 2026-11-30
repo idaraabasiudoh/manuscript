@@ -404,7 +404,7 @@ export function parseScript(text: string, fallbackTitle = ''): Script {
       els.push(speech)
       continue
     }
-    // "LEO (Slams his glass down) Alright…" or "MAYA: Hey" — only for known names, or when a direction follows.
+    // "LEO (Slams his glass down) Alright…" or "MAYA: Hey", only for known names, or when a direction follows.
     if ((m = t.match(INLINE_DIALOGUE_RE)) && /[A-Z]/.test(m[1]) && m[1] === m[1].toUpperCase()) {
       const name = m[1].trim()
       const known = cast.some((c) => c.name === name)

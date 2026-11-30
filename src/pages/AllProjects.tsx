@@ -21,7 +21,7 @@ export function AllProjectsPage() {
   const [query, setQuery] = useState('')
 
   useEffect(() => {
-    document.title = 'All projects — Manuscript'
+    document.title = 'All projects · Manuscript'
   }, [])
 
   return (

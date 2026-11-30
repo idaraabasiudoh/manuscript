@@ -613,7 +613,7 @@ function OpPreview({ op, open }: { op: ChatOp; open: boolean }) {
       // A branch continues an existing script, so its preview leaves out the title page and cast.
       return toText(op.action === 'branch' || op.action === 'edit_branch' ? { ...script, meta: { title: '', format: '', genre: '', logline: '', author: '' }, cast: [] } : script)
     }
-    if (op.kind === 'resources' && op.items) return op.items.map((i) => `- **${i.title ?? ''}**${i.url ? ` ${i.url}` : ''}${i.note ? ` — ${i.note}` : ''}`).join('\n')
+    if (op.kind === 'resources' && op.items) return op.items.map((i) => `- **${i.title ?? ''}**${i.url ? ` ${i.url}` : ''}${i.note ? `: ${i.note}` : ''}`).join('\n')
     return op.body ?? ''
   }, [op])
   const html = useMemo(() => (text ? renderMarkdown(text, op.kind === 'drama' ? 'drama' : op.kind === 'resources' ? 'text' : (op.kind as TextKind)) : ''), [text, op.kind])

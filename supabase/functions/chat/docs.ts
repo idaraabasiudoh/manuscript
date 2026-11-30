@@ -10,7 +10,7 @@ A project is an ordered list of blocks. Each block has:
 - id (uuid), kind, title (≤200 chars), body (plain text), data (JSON that depends on kind), position (a number; lower comes first).
 Kinds:
 - text ("Notes"), poetry, prose: the body is formatted text (see topic "text"). data = { template? }.
-- drama: a structured script in data.script (see topic "drama"). The body is generated from the script by the app — never write it yourself.
+- drama: a structured script in data.script (see topic "drama"). The body is generated from the script by the app; never write it yourself.
 - resources: a list of links with notes in data.items (see topic "resources").
 - file, link: made by uploading a file or pasting a URL. You can't create these.
 Use the read tool to see the outline (ids, kinds, titles) or a single block in full.`,
@@ -40,9 +40,9 @@ Element types:
 - { "type": "action", "text": "@Maya slams the fridge shut." }
 - { "type": "dialogue", "character": "MAYA", "parenthetical": "quietly", "text": "Not tonight." }
   character must be the exact name of a cast member. parenthetical has no brackets, or is "".
-- { "type": "transition", "text": "CUT TO:" } — one of CUT TO:, FADE IN:, FADE OUT., FADE TO BLACK., DISSOLVE TO:, SMASH CUT TO:, MATCH CUT TO:, JUMP CUT TO:
-- { "type": "note", "label": "Director's note", "text": "..." } — label is usually Composition note, Director's note, Camera, Sound, Music, Flashback or Montage. Use notes for annotations.
-- { "type": "break", "text": "END OF ACT ONE" } — END OF ACT ONE, INTERMISSION, END OF ACT TWO or THE END.
+- { "type": "transition", "text": "CUT TO:" }: one of CUT TO:, FADE IN:, FADE OUT., FADE TO BLACK., DISSOLVE TO:, SMASH CUT TO:, MATCH CUT TO:, JUMP CUT TO:
+- { "type": "note", "label": "Director's note", "text": "..." }: label is usually Composition note, Director's note, Camera, Sound, Music, Flashback or Montage. Use notes for annotations.
+- { "type": "break", "text": "END OF ACT ONE" }: END OF ACT ONE, INTERMISSION, END OF ACT TWO or THE END.
 
 Rules:
 - Every speaking character needs a cast entry (UPPERCASE name, an age and a one-line description).
@@ -63,7 +63,7 @@ Poetry, prose and drama blocks can have branches: a different version of the blo
 To change an existing branch, use write with action "edit_branch": branch_id, and name and/or the new continuation (script for drama, starting from the branch's first element, or body). It replaces the branch's whole continuation, so read it first.
 To propose a branch, use write with action "branch":
 - block_id: the block; name: a short name for the idea (e.g. "Darker ending");
-- from: where it starts — for drama, the id of the script element (from read); for poetry/prose, the paragraph or stanza number, counting from 1;
+- from: where it starts. For drama, the id of the script element (from read); for poetry/prose, the paragraph or stanza number, counting from 1;
 - the continuation from that point: script (drama: cast + elements, starting with the replaced element) or body (poetry/prose).
 Use branches when the writer wants alternatives, "another version", "what if" takes or endings, so Main stays untouched.`,
 
@@ -74,7 +74,7 @@ Use branches when the writer wants alternatives, "another version", "what if" ta
 - branch: a new version of a poetry, prose or drama block from a point onward (see docs topic "branches").
 - update: block_id plus whatever changes: title, body, script or items. script and items replace the old ones completely, so read the block first.
 - edit_branch: branch_id plus name and/or the branch's new continuation (see "branches").
-- comment: block_id, note (the comment), optional quote (an exact phrase or line copied from the text, which must appear only once in it — quote more words if a phrase repeats) and branch_id (to comment on a branch). Comments appear under the name Manu AI.
-- resolve: comment_ids (from read) — marks them as dealt with. Combine with the update that addresses them.
+- comment: block_id, note (the comment), optional quote (an exact phrase or line copied from the text, which must appear only once in it; quote more words if a phrase repeats) and branch_id (to comment on a branch). Comments appear under the name Manu AI.
+- resolve: comment_ids (from read). Marks them as dealt with. Combine with the update that addresses them.
 - You can't delete blocks, or create file or link blocks.`,
 }

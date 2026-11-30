@@ -18,7 +18,7 @@ export async function GET(request: Request) {
   let html = shell
   if (card) {
     const title = card.title?.trim() || 'Untitled project'
-    const description = `${plural(card.blocks, 'block')} · ${plural(card.words, 'word')} — a Manuscript project`
+    const description = `${plural(card.blocks, 'block')} · ${plural(card.words, 'word')} · a Manuscript project`
     // The update time in the image URL makes apps fetch a fresh card after the project changes.
     const image = `${origin}/api/og?id=${encodeURIComponent(card.id)}&v=${encodeURIComponent(card.updated)}`
     for (const [key, value] of [
@@ -30,7 +30,7 @@ export async function GET(request: Request) {
       ['twitter:description', description],
       ['twitter:image', image],
     ]) html = setMeta(html, key, value)
-    html = html.replace(/<title>[^<]*<\/title>/, `<title>${esc(title)} — Manuscript</title>`)
+    html = html.replace(/<title>[^<]*<\/title>/, `<title>${esc(title)} · Manuscript</title>`)
     html = html.replace('<meta property="og:type"', `<meta property="og:url" content="${esc(`${origin}/${card.id}`)}" />\n    <meta property="og:type"`)
   }
   return new Response(html, {

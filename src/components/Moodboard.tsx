@@ -132,7 +132,7 @@ export function Moodboard({ project, canEdit, openSlug, tick, onOpen, onChanged,
         <button className="board-empty" onClick={() => canEdit && input.current?.click()} disabled={!canEdit}>
           <ImagePlus size={30} strokeWidth={1.4} />
           <strong>{canEdit ? 'Drop pictures and videos here' : 'Nothing on the moodboard yet'}</strong>
-          {canEdit && <span className="muted">Reference shots, compositions, colour, locations, faces — or tap to choose files.</span>}
+          {canEdit && <span className="muted">Reference shots, compositions, colour, locations, faces. Or tap to choose files.</span>}
         </button>
       ) : (
         <div className="board-grid">
@@ -332,7 +332,7 @@ function Viewer({
             value={caption}
             onChange={(e) => setCaption(e.target.value)}
             onBlur={() => onCaption(item, caption.trim())}
-            placeholder="Add a note — what to take from this shot"
+            placeholder="Add a note: what to take from this shot"
             rows={1}
             maxLength={2000}
           />

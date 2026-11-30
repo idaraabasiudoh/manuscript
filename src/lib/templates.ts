@@ -54,10 +54,10 @@ Short film · 8–12 minutes · 3 locations`,
       title: 'Shot list',
       body: `## Scene 1
 
-1. **Wide** — establishing shot of the location at dawn
-2. **Medium** — our lead enters frame left
-3. **Close-up** — hands, trembling
-4. **Insert** — the letter on the table
+1. **Wide**: establishing shot of the location at dawn
+2. **Medium**: our lead enters frame left
+3. **Close-up**: hands, trembling
+4. **Insert**: the letter on the table
 
 > Note: shoot golden hour if possible.`,
     },
@@ -77,7 +77,7 @@ What they're chasing on the surface.
 What they actually need to learn.
 
 ## Flaw
-What stands in their way — from the inside.
+What stands in their way, from the inside.
 
 ## Voice
 > A line of dialogue only they would say.`,
@@ -94,7 +94,7 @@ What stands in their way — from the inside.
 ->*for someone*<-
 
 The first line lands like light through blinds,
-  the second leans in, a little quieter —
+  the second leans in, a little quieter,
     and the third lets go.
 
 A new stanza begins after an empty line,
@@ -122,7 +122,7 @@ Line ten (F)
 Line eleven (E)
 Line twelve (F)
 
-  *The turn — line thirteen (G)*
+  *The turn: line thirteen (G)*
   *and the couplet closes (G)*`,
     },
     {
@@ -258,7 +258,7 @@ Mirror or contradict the opening.`,
 
 ## One
 
-The opening line should make a promise. Write it, then write the next one. Let the paragraph breathe — an empty line starts a new one.
+The opening line should make a promise. Write it, then write the next one. Let the paragraph breathe. An empty line starts a new one.
 
 Dialogue lives inside paragraphs here: "Like this," she said.
 
@@ -286,7 +286,7 @@ Introduce the protagonist, their world and the problem.
 The struggle escalates. What do they try, and how does it fail?
 
 ## End
-How it resolves — and what has changed in them.`,
+How it resolves, and what has changed in them.`,
     },
     {
       id: 'treatment',

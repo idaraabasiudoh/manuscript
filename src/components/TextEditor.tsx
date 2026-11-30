@@ -171,7 +171,7 @@ const BULLET = /^\s*[-•]\s(?!\[[ xX]\](\s|$))/
 // ---- Toolbar definitions ------------------------------------------------------
 
 const SIZES: Tool[] = [
-  { id: 'h1', label: 'Title', name: 'Title', help: 'The biggest text — use once, for the name of the piece.', run: (o) => o.linePrefix('# '), active: (l) => /^# /.test(l) },
+  { id: 'h1', label: 'Title', name: 'Title', help: 'The biggest text. Use it once, for the name of the piece.', run: (o) => o.linePrefix('# '), active: (l) => /^# /.test(l) },
   { id: 'h2', label: 'Heading', name: 'Heading', help: 'A large section heading, like "Act One" or "Chapter 2".', run: (o) => o.linePrefix('## '), active: (l) => /^## /.test(l) },
   { id: 'h3', label: 'Subheading', name: 'Subheading', help: 'A smaller heading inside a section, like "Scene 1" or "Verse".', run: (o) => o.linePrefix('### '), active: (l) => /^### /.test(l) },
   { id: 'p', label: 'Body', name: 'Body text', help: 'Normal text. Removes any heading, quote or list style from the line.', run: (o) => o.linePrefix(''), active: (l) => !STYLE.test(l) },
@@ -179,7 +179,7 @@ const SIZES: Tool[] = [
 
 const STYLES: Tool[] = [
   { id: 'b', label: <Bold size={16} strokeWidth={2.25} />, name: 'Bold', help: 'Make the selected words heavier.', shortcut: '⌘B', run: (o) => o.wrap('**', 'bold text') },
-  { id: 'i', label: <Italic size={16} strokeWidth={2} />, name: 'Italic', help: 'Slant the selected words — for emphasis, titles or thoughts.', shortcut: '⌘I', run: (o) => o.wrap('*', 'italic text') },
+  { id: 'i', label: <Italic size={16} strokeWidth={2} />, name: 'Italic', help: 'Slant the selected words for emphasis, titles or thoughts.', shortcut: '⌘I', run: (o) => o.wrap('*', 'italic text') },
   { id: 'u', label: <Underline size={16} strokeWidth={2} />, name: 'Underline', help: 'Underline the selected words.', shortcut: '⌘U', run: (o) => o.wrap('++', 'underlined text') },
   { id: 's', label: <Strikethrough size={16} strokeWidth={2} />, name: 'Strikethrough', help: 'Cross words out, but keep them visible.', run: (o) => o.wrap('~~', 'crossed out') },
 ]
@@ -189,7 +189,7 @@ const STRUCTURE: Tool[] = [
   { id: 'ul', label: <List size={16} strokeWidth={1.9} />, name: 'Bulleted list', help: 'Turn lines into a bulleted list.', run: (o) => o.linePrefix('- ', BULLET), active: (l) => BULLET.test(l) },
   { id: 'task', label: <ListChecks size={16} strokeWidth={1.9} />, name: 'Checklist', help: 'Turn lines into a checklist. Tick the boxes on the page to mark items done.', run: (o) => o.linePrefix('- [ ] ', TASK), active: (l) => TASK.test(l) },
   { id: 'ol', label: <ListOrdered size={16} strokeWidth={1.9} />, name: 'Numbered list', help: 'Turn lines into a numbered list.', run: (o) => o.linePrefix((i) => `${i + 1}. `, /^\s*\d+[.)]\s/), active: (l) => /^\s*\d+[.)]\s/.test(l) },
-  { id: 'center', label: <AlignCenter size={16} strokeWidth={1.9} />, name: 'Center', help: 'Center the line — good for poem titles and dedications.', run: (o) => o.lineWrap('->', '<-'), active: (l) => /^->.*<-$/.test(l) },
+  { id: 'center', label: <AlignCenter size={16} strokeWidth={1.9} />, name: 'Center', help: 'Center the line. Good for poem titles and dedications.', run: (o) => o.lineWrap('->', '<-'), active: (l) => /^->.*<-$/.test(l) },
   { id: 'hr', label: <SeparatorHorizontal size={16} strokeWidth={1.9} />, name: 'Divider', help: 'A thin line across the page to separate sections.', run: (o) => o.insertLines('---') },
   { id: 'link', label: <Link size={16} strokeWidth={1.9} />, name: 'Link', help: 'Turn the selected words into a clickable link.', run: (o) => o.link() },
 ]
@@ -197,7 +197,7 @@ const STRUCTURE: Tool[] = [
 const EXTRAS: Record<TextKind, Tool[]> = {
   text: [],
   poetry: [
-    { id: 'indent', label: <IndentIncrease size={16} strokeWidth={1.9} />, name: 'Indent', help: 'Push the line to the right — for cascading lines.', run: (o) => o.indent(1) },
+    { id: 'indent', label: <IndentIncrease size={16} strokeWidth={1.9} />, name: 'Indent', help: 'Push the line to the right, for cascading lines.', run: (o) => o.indent(1) },
     { id: 'outdent', label: <IndentDecrease size={16} strokeWidth={1.9} />, name: 'Outdent', help: 'Pull an indented line back to the left.', run: (o) => o.indent(-1) },
     { id: 'stanza', label: 'Stanza', name: 'New stanza', help: 'Start a new stanza (an empty line between groups of lines).', run: (o) => o.insertLines('New stanza…', 'New stanza…') },
     { id: 'break', label: '✦', name: 'Section break', help: 'Three stars to separate parts of a poem.', run: (o) => o.insertLines('* * *') },
@@ -284,7 +284,7 @@ export function TextEditor({ kind, value, onChange, autoFocus, voices, onVoice }
       className={`tool ${cls} ${t.active?.(line) ? 'on' : ''}`}
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => run(t)}
-      title={`${t.name}${t.shortcut ? ` (${t.shortcut})` : ''} — ${t.help}`}
+      title={`${t.name}${t.shortcut ? ` (${t.shortcut})` : ''}: ${t.help}`}
       aria-label={t.name}
     >
       {t.label}
@@ -317,7 +317,7 @@ export function TextEditor({ kind, value, onChange, autoFocus, voices, onVoice }
               className={`tool voice-tool ${recording ? 'on' : ''}`}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => setRecording((r) => !r)}
-              title="Voice note — record audio and place a player on its own line where your cursor is."
+              title="Voice note: record audio and place a player on its own line where your cursor is."
               aria-label="Record a voice note"
               aria-expanded={recording}
             >

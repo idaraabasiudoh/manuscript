@@ -205,7 +205,7 @@ export function NewBlockDialog({ project, kind, onCreate, onClose, record }: Pro
           </label>
         )}
 
-        {kind === 'resources' && <p className="muted">You’ll get an empty list to fill in with books, films, articles and links — each with a short note.</p>}
+        {kind === 'resources' && <p className="muted">You’ll get an empty list to fill in with books, films, articles and links, each with a short note.</p>}
 
         {error && <p className="hint error">✕ {error}</p>}
 

@@ -498,7 +498,7 @@ function TextPreview({ block, onEdit, onPatch }: { block: Block; onEdit?: () => 
   if (!block.body.trim())
     return onEdit ? (
       <button className="empty-block" onClick={onEdit}>
-        <Pencil width={15} height={15} /> Empty page — click to start writing
+        <Pencil width={15} height={15} /> Empty page. Click to start writing
       </button>
     ) : (
       <p className="muted">Nothing here yet.</p>
@@ -789,7 +789,7 @@ function ResourcesBody({ block, editing, onPatch }: { block: Block; editing: boo
       </div>
     )
 
-  if (!items.length) return <p className="muted">No resources yet — click Edit to add some.</p>
+  if (!items.length) return <p className="muted">No resources yet. Click Edit to add some.</p>
 
   return (
     <ol className="res-list">

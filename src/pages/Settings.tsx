@@ -15,7 +15,7 @@ export function SettingsPage() {
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
 
   useEffect(() => {
-    document.title = 'Settings — Manuscript'
+    document.title = 'Settings · Manuscript'
   }, [])
   useEffect(() => setName(profile?.username ?? ''), [profile?.username])
 

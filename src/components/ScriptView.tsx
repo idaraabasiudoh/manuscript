@@ -16,7 +16,7 @@ export function ScriptView({ script, onEdit, bare, firstScene = 0 }: { script: S
   if (!hasTitle && (bare || !cast.length) && !elements.length)
     return onEdit ? (
       <button className="empty-block" onClick={onEdit}>
-        <Pencil size={15} /> Empty script — click to start writing
+        <Pencil size={15} /> Empty script. Click to start writing
       </button>
     ) : (
       <p className="muted">Nothing here yet.</p>
