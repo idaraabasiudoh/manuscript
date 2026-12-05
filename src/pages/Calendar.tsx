@@ -1,0 +1,495 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
+import {
+  ArrowLeft, CalendarDays, Camera, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Download, Flag, Globe,
+  List, MapPin, Plus, RefreshCw, Users, type LucideIcon,
+} from 'lucide-react'
+import { AuthCard } from '../components/AuthCard'
+import { Close, Logo, ThemeToggle } from '../components/Icons'
+import { useAuth } from '../lib/auth'
+import {
+  calendarFeedToken, calendarFeedUrl, deleteEvent, listEvents, listMyProjects, saveEvent,
+  type CalEvent, type EventInput, type EventKind, type ProjectSummary,
+} from '../lib/supabase'
+import { addDays, allZones, browserZone, clock, dayKey, formatDay, formatTime, monthGrid, monthOf, zonedToDate, zoneLabel } from '../lib/time'
+import { load, save } from '../lib/util'
+
+const KINDS: { id: EventKind; label: string; icon: LucideIcon }[] = [
+  { id: 'script', label: 'Script', icon: Clapperboard },
+  { id: 'shoot', label: 'Shoot', icon: Camera },
+  { id: 'meeting', label: 'Meeting', icon: Users },
+  { id: 'deadline', label: 'Deadline', icon: Flag },
+  { id: 'other', label: 'Other', icon: CalendarDays },
+]
+const kindOf = (k: EventKind) => KINDS.find((x) => x.id === k) ?? KINDS[4]
+
+/** The days an event covers, in the viewer's timezone. */
+function span(e: CalEvent, zone: string): [string, string] {
+  if (e.allDay) return [e.starts.slice(0, 10), e.ends.slice(0, 10)]
+  const start = new Date(e.starts)
+  const end = new Date(Math.max(start.getTime(), new Date(e.ends).getTime() - 1))
+  return [dayKey(start, zone), dayKey(end, zone)]
+}
+
+type Draft = { id: string | null; event: EventInput & { projectTitle?: string | null } }
+
+export function CalendarPage() {
+  const { ready, session } = useAuth()
+  const [zone, setZone] = useState(() => {
+    const z = load<string>('calendar:zone', '')
+    return z && allZones().includes(z) ? z : browserZone()
+  })
+  const today = dayKey(new Date(), zone)
+  const [month, setMonth] = useState(() => monthOf(today))
+  const [view, setView] = useState<'month' | 'list'>(() => load('calendar:view', window.innerWidth < 640 ? 'list' : 'month'))
+  const [events, setEvents] = useState<CalEvent[] | null>(null)
+  const [error, setError] = useState('')
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const [syncOpen, setSyncOpen] = useState(false)
+
+  useEffect(() => {
+    document.title = 'Calendar · Manuscript'
+  }, [])
+  useEffect(() => save('calendar:zone', zone), [zone])
+  useEffect(() => save('calendar:view', view), [view])
+
+  const grid = useMemo(() => monthGrid(month), [month])
+  // Month view loads the visible grid; the list shows the month and the next two.
+  const range = useMemo(() => {
+    const first = view === 'month' ? grid[0] : `${month}-01`
+    const last = view === 'month' ? grid[41] : addDays(`${month}-01`, 92)
+    return [zonedToDate(addDays(first, -1), '00:00', zone), zonedToDate(addDays(last, 2), '00:00', zone)] as const
+  }, [grid, month, view, zone])
+
+  const reload = useCallback(() => {
+    if (!session) return
+    listEvents(range[0], range[1]).then(
+      (e) => (setEvents(e), setError('')),
+      (e) => setError(e instanceof Error ? e.message : String(e)),
+    )
+  }, [range, session])
+  useEffect(reload, [reload])
+
+  const byDay = useMemo(() => {
+    const map = new Map<string, CalEvent[]>()
+    for (const e of events ?? []) {
+      const [a, b] = span(e, zone)
+      for (let d = a, i = 0; d <= b && i < 62; d = addDays(d, 1), i++) map.set(d, [...(map.get(d) ?? []), e])
+    }
+    for (const list of map.values()) list.sort((x, y) => Number(y.allDay) - Number(x.allDay) || x.starts.localeCompare(y.starts))
+    return map
+  }, [events, zone])
+
+  const newEvent = (day = today) => {
+    const now = new Date()
+    const hour = day === today ? Math.min(22, Number(clock(now, zone).slice(0, 2)) + 1) : 10
+    const starts = zonedToDate(day, `${String(hour).padStart(2, '0')}:00`, zone)
+    setDraft({
+      id: null,
+      event: { title: '', kind: 'shoot', starts: starts.toISOString(), ends: new Date(starts.getTime() + 3600e3).toISOString(), allDay: false, timezone: zone, location: '', notes: '', projectId: null },
+    })
+  }
+
+  const move = (n: number) => setMonth(monthOf(addDays(`${month}-15`, n * 30)))
+
+  if (ready && !session)
+    return (
+      <div className="settings">
+        <header className="settings-top">
+          <Link to="/" className="btn"><ArrowLeft size={16} /> Home</Link>
+          <ThemeToggle />
+        </header>
+        <main className="settings-main">
+          <h1 className="settings-title">Calendar</h1>
+          <p className="muted">Sign in to plan scripts, shoots and meetings, and sync them to Apple or Google Calendar.</p>
+          <AuthCard />
+        </main>
+      </div>
+    )
+
+  const monthLabel = formatDay(`${month}-01`, { month: 'long', year: 'numeric' })
+  const listDays = view === 'list'
+    ? [...byDay.keys()].filter((d) => d >= (month === monthOf(today) ? today : `${month}-01`)).sort().slice(0, 120)
+    : []
+
+  return (
+    <div className="cal">
+      <header className="cal-top">
+        <div className="cal-top-start">
+          <Link to="/" className="icon-btn" aria-label="Home" title="Home"><ArrowLeft size={18} /></Link>
+          <Logo />
+        </div>
+        <div className="cal-top-end">
+          <label className="cal-zone" title="Timezone: every time on this page is shown in it">
+            <Globe size={15} />
+            <select value={zone} onChange={(e) => setZone(e.target.value)} aria-label="Timezone">
+              {allZones().map((z) => (
+                <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>
+              ))}
+            </select>
+            <span className="cal-zone-off">{zoneLabel(zone)}</span>
+          </label>
+          <button className="btn" onClick={() => setSyncOpen(true)}><RefreshCw size={15} /> <span className="hide-sm">Sync</span></button>
+          <ThemeToggle />
+        </div>
+      </header>
+
+      <main className="cal-main">
+        <div className="cal-head">
+          <h1 className="cal-title">{monthLabel}</h1>
+          <div className="cal-nav">
+            <button className="icon-btn" onClick={() => move(-1)} aria-label="Previous month"><ChevronLeft size={18} /></button>
+            <button className="btn" onClick={() => setMonth(monthOf(today))}>Today</button>
+            <button className="icon-btn" onClick={() => move(1)} aria-label="Next month"><ChevronRight size={18} /></button>
+            <div className="segmented" role="group" aria-label="View">
+              <button className={view === 'month' ? 'on' : ''} onClick={() => setView('month')} title="Month"><CalendarDays size={14} /> <span className="hide-sm">Month</span></button>
+              <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')} title="List"><List size={14} /> <span className="hide-sm">List</span></button>
+            </div>
+            <button className="btn primary" onClick={() => newEvent()}><Plus size={16} /> <span className="hide-sm">New event</span></button>
+          </div>
+        </div>
+
+        {error && <p className="cal-error">{error}</p>}
+
+        {view === 'month' ? (
+          <div className="cal-grid" role="grid" aria-label={monthLabel}>
+            {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d} className="cal-dow">{d}</div>)}
+            {grid.map((d) => {
+              const list = byDay.get(d) ?? []
+              return (
+                <div
+                  key={d}
+                  className={`cal-day ${monthOf(d) !== month ? 'other' : ''} ${d === today ? 'today' : ''}`}
+                  onClick={(e) => e.target === e.currentTarget && (list.length && window.innerWidth < 640 ? (setView('list'), setMonth(monthOf(d))) : newEvent(d))}
+                  role="gridcell"
+                >
+                  <button className="cal-date" onClick={() => (list.length && window.innerWidth < 640 ? (setView('list'), setMonth(monthOf(d))) : newEvent(d))} aria-label={`Add an event on ${formatDay(d, { dateStyle: 'full' })}`}>
+                    {Number(d.slice(8))}
+                  </button>
+                  {list.slice(0, 3).map((e) => (
+                    <button key={e.id} className={`cal-chip k-${e.kind} ${e.allDay ? 'all' : ''}`} onClick={() => setDraft({ id: e.id, event: e })} title={e.title}>
+                      {!e.allDay && span(e, zone)[0] === d && <span className="cal-chip-time">{formatTime(new Date(e.starts), zone)}</span>}
+                      <span className="truncate">{e.title}</span>
+                    </button>
+                  ))}
+                  {list.length > 3 && (
+                    <button className="cal-more" onClick={() => (setView('list'), setMonth(monthOf(d)))}>+{list.length - 3} more</button>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <div className="cal-list">
+            {events && listDays.length === 0 && (
+              <div className="cal-empty">
+                <CalendarDays size={28} strokeWidth={1.4} />
+                <strong>Nothing planned yet</strong>
+                <span className="muted">Add script deadlines, shoot days and meetings.</span>
+                <button className="btn primary" onClick={() => newEvent()}><Plus size={16} /> New event</button>
+              </div>
+            )}
+            {listDays.map((d) => (
+              <section key={d} className="cal-list-day">
+                <h2 className={d === today ? 'today' : ''}>
+                  <span>{formatDay(d, { weekday: 'short' })}</span> {formatDay(d, { day: 'numeric', month: 'long' })}
+                  {d === today && <em>Today</em>}
+                </h2>
+                {byDay.get(d)!.map((e) => {
+                  const K = kindOf(e.kind)
+                  return (
+                    <button key={e.id} className={`cal-row k-${e.kind}`} onClick={() => setDraft({ id: e.id, event: e })}>
+                      <span className="cal-row-time">
+                        {e.allDay ? 'All day' : `${formatTime(new Date(e.starts), zone)} – ${formatTime(new Date(e.ends), zone)}`}
+                      </span>
+                      <span className="cal-row-main">
+                        <strong>{e.title}</strong>
+                        <span className="cal-row-meta">
+                          <K.icon size={13} /> {K.label}
+                          {e.location && <><MapPin size={13} /> {e.location}</>}
+                          {e.projectTitle !== undefined && e.projectId && <> · {e.projectTitle || e.projectId}</>}
+                        </span>
+                      </span>
+                    </button>
+                  )
+                })}
+              </section>
+            ))}
+          </div>
+        )}
+      </main>
+
+      {draft && (
+        <EventDialog
+          draft={draft}
+          zone={zone}
+          onClose={() => setDraft(null)}
+          onSaved={() => (setDraft(null), reload())}
+        />
+      )}
+      {syncOpen && <SyncDialog onClose={() => setSyncOpen(false)} />}
+    </div>
+  )
+}
+
+/** Create or edit an event. Times are typed in the page's timezone. */
+function EventDialog({ draft, zone, onClose, onSaved }: { draft: Draft; zone: string; onClose: () => void; onSaved: () => void }) {
+  const e = draft.event
+  const [title, setTitle] = useState(e.title)
+  const [kind, setKind] = useState<EventKind>(e.kind)
+  const [allDay, setAllDay] = useState(e.allDay)
+  const [startDay, setStartDay] = useState(e.allDay ? e.starts.slice(0, 10) : dayKey(new Date(e.starts), zone))
+  const [endDay, setEndDay] = useState(e.allDay ? e.ends.slice(0, 10) : dayKey(new Date(e.ends), zone))
+  const [startTime, setStartTime] = useState(e.allDay ? '10:00' : clock(new Date(e.starts), zone))
+  const [endTime, setEndTime] = useState(e.allDay ? '11:00' : clock(new Date(e.ends), zone))
+  const [location, setLocation] = useState(e.location)
+  const [notes, setNotes] = useState(e.notes)
+  const [projectId, setProjectId] = useState(e.projectId ?? '')
+  const [projects, setProjects] = useState<ProjectSummary[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    listMyProjects().then(setProjects, () => {})
+  }, [])
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => ev.key === 'Escape' && !busy && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [busy, onClose])
+
+  const build = (): EventInput | string => {
+    if (!title.trim()) return 'Give the event a name'
+    if (allDay) {
+      if (endDay < startDay) return 'The end date is before the start'
+      return { title: title.trim(), kind, allDay, starts: `${startDay}T00:00:00Z`, ends: `${endDay}T00:00:00Z`, timezone: zone, location: location.trim(), notes: notes.trim(), projectId: projectId || null }
+    }
+    const starts = zonedToDate(startDay, startTime, zone)
+    const ends = zonedToDate(endDay, endTime, zone)
+    if (ends < starts) return 'The end is before the start'
+    return { title: title.trim(), kind, allDay, starts: starts.toISOString(), ends: ends.toISOString(), timezone: zone, location: location.trim(), notes: notes.trim(), projectId: projectId || null }
+  }
+
+  const submit = async (ev: FormEvent) => {
+    ev.preventDefault()
+    const input = build()
+    if (typeof input === 'string') return setError(input)
+    setBusy(true)
+    setError('')
+    try {
+      await saveEvent(draft.id, input)
+      onSaved()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      setBusy(false)
+    }
+  }
+
+  const remove = async () => {
+    if (!draft.id || !confirm(`Delete “${e.title}”?`)) return
+    setBusy(true)
+    try {
+      await deleteEvent(draft.id)
+      onSaved()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      setBusy(false)
+    }
+  }
+
+  // Keep the end after the start when the start moves.
+  const changeStartDay = (d: string) => {
+    setStartDay(d)
+    if (endDay < d) setEndDay(d)
+  }
+  const changeStartTime = (t: string) => {
+    const shift = minutes(t) - minutes(startTime)
+    setStartTime(t)
+    if (startDay === endDay) setEndTime(fromMinutes(Math.min(23 * 60 + 59, Math.max(minutes(t), minutes(endTime) + shift))))
+  }
+
+  const saved = build()
+  return (
+    <div className="overlay" onMouseDown={(ev) => ev.target === ev.currentTarget && !busy && onClose()}>
+      <form className="dialog cal-dialog" onSubmit={submit}>
+        <header className="dialog-head">
+          <div>
+            <p className="mono-label">{draft.id ? 'Edit event' : 'New event'} · {zoneLabel(zone)}</p>
+            <h2>{draft.id ? e.title : 'What’s happening?'}</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} disabled={busy} aria-label="Close"><Close /></button>
+        </header>
+
+        <label className="field">
+          <span className="field-label">Name</span>
+          <input value={title} onChange={(ev) => setTitle(ev.target.value)} placeholder="Shoot day 1: rooftop scene" maxLength={200} autoFocus={!draft.id} />
+        </label>
+
+        <div className="cal-kinds" role="radiogroup" aria-label="Kind">
+          {KINDS.map((k) => (
+            <button type="button" key={k.id} role="radio" aria-checked={kind === k.id} className={`chip k-${k.id} ${kind === k.id ? 'on' : ''}`} onClick={() => setKind(k.id)}>
+              <k.icon size={14} /> {k.label}
+            </button>
+          ))}
+        </div>
+
+        <label className="cal-switch">
+          <input type="checkbox" checked={allDay} onChange={(ev) => setAllDay(ev.target.checked)} /> All day
+        </label>
+
+        <div className="cal-when">
+          <label className="field">
+            <span className="field-label">Starts</span>
+            <span className="cal-pair">
+              <input type="date" value={startDay} onChange={(ev) => ev.target.value && changeStartDay(ev.target.value)} required />
+              {!allDay && <input type="time" value={startTime} onChange={(ev) => ev.target.value && changeStartTime(ev.target.value)} required />}
+            </span>
+          </label>
+          <label className="field">
+            <span className="field-label">Ends</span>
+            <span className="cal-pair">
+              <input type="date" value={endDay} min={startDay} onChange={(ev) => ev.target.value && setEndDay(ev.target.value)} required />
+              {!allDay && <input type="time" value={endTime} onChange={(ev) => ev.target.value && setEndTime(ev.target.value)} required />}
+            </span>
+          </label>
+        </div>
+
+        <label className="field">
+          <span className="field-label">Where</span>
+          <input value={location} onChange={(ev) => setLocation(ev.target.value)} placeholder="Location or call link" maxLength={300} />
+        </label>
+
+        <label className="field">
+          <span className="field-label">Project</span>
+          <select value={projectId} onChange={(ev) => setProjectId(ev.target.value)}>
+            <option value="">None</option>
+            {projectId && !projects.some((p) => p.id === projectId) && <option value={projectId}>{e.projectTitle || projectId}</option>}
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.title || p.id}</option>)}
+          </select>
+        </label>
+
+        <label className="field">
+          <span className="field-label">Notes</span>
+          <textarea value={notes} onChange={(ev) => setNotes(ev.target.value)} rows={3} placeholder="Call sheet, cast, kit, pages to cover…" maxLength={5000} />
+        </label>
+
+        {error && <p className="cal-error">{error}</p>}
+
+        <footer className="dialog-foot cal-foot">
+          {draft.id && <button type="button" className="btn danger-text" onClick={remove} disabled={busy}>Delete</button>}
+          {typeof saved !== 'string' && (
+            <span className="cal-export">
+              <a className="icon-btn" href={googleLink(saved)} target="_blank" rel="noreferrer" title="Add this event to Google Calendar" aria-label="Add to Google Calendar"><GoogleMark /></a>
+              <button type="button" className="icon-btn" onClick={() => downloadIcs(saved)} title="Download for Apple Calendar or Outlook (.ics)" aria-label="Download .ics"><Download size={17} /></button>
+            </span>
+          )}
+          <span className="cal-foot-gap" />
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="btn primary" disabled={busy}>{busy ? 'Saving…' : draft.id ? 'Save' : 'Add event'}</button>
+        </footer>
+      </form>
+    </div>
+  )
+}
+
+const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
+const fromMinutes = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+
+const icsStamp = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+const icsDay = (day: string, plus = 0) => addDays(day, plus).replace(/-/g, '')
+
+function googleLink(e: EventInput) {
+  const dates = e.allDay ? `${icsDay(e.starts.slice(0, 10))}/${icsDay(e.ends.slice(0, 10), 1)}` : `${icsStamp(e.starts)}/${icsStamp(e.ends)}`
+  const p = new URLSearchParams({ action: 'TEMPLATE', text: e.title, dates, details: e.notes, location: e.location, ctz: e.timezone })
+  return `https://calendar.google.com/calendar/render?${p}`
+}
+
+function downloadIcs(e: EventInput) {
+  const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n')
+  const when = e.allDay
+    ? [`DTSTART;VALUE=DATE:${icsDay(e.starts.slice(0, 10))}`, `DTEND;VALUE=DATE:${icsDay(e.ends.slice(0, 10), 1)}`]
+    : [`DTSTART:${icsStamp(e.starts)}`, `DTEND:${icsStamp(e.ends)}`]
+  const body = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Manuscript//Calendar//EN', 'BEGIN:VEVENT',
+    `UID:${crypto.randomUUID()}@manuscript`, `DTSTAMP:${icsStamp(new Date().toISOString())}`, ...when,
+    `SUMMARY:${esc(e.title)}`, e.location && `LOCATION:${esc(e.location)}`, e.notes && `DESCRIPTION:${esc(e.notes)}`,
+    'END:VEVENT', 'END:VCALENDAR',
+  ].filter(Boolean).join('\r\n')
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([body], { type: 'text/calendar' }))
+  a.download = `${e.title.replace(/[^\w-]+/g, '-').slice(0, 60) || 'event'}.ics`
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
+function GoogleMark() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden>
+      <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.2-2.1 3.5-5.1 3.5-8.7z" />
+      <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24z" />
+      <path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6h-4a12 12 0 0 0 0 10.8l4-3.1z" />
+      <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9z" />
+    </svg>
+  )
+}
+
+/** Subscribe from Apple or Google Calendar with a private link that stays up to date. */
+function SyncDialog({ onClose }: { onClose: () => void }) {
+  const [token, setToken] = useState('')
+  const [error, setError] = useState('')
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    calendarFeedToken().then(setToken, (e) => setError(e instanceof Error ? e.message : String(e)))
+  }, [])
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => ev.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const url = token ? calendarFeedUrl(token) : ''
+  const webcal = url.replace(/^https?:/, 'webcal:')
+  const copy = async () => {
+    const ok = await (navigator.clipboard?.writeText(url).then(() => true, () => false) ?? Promise.resolve(false))
+    if (ok) {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    }
+  }
+  const reset = async () => {
+    if (!confirm('Make a new link? Calendars subscribed with the old one will stop updating.')) return
+    setToken(await calendarFeedToken(true))
+  }
+
+  return (
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="dialog cal-sync">
+        <header className="dialog-head">
+          <div>
+            <p className="mono-label"><RefreshCw size={13} /> Sync</p>
+            <h2>See it in your calendar app</h2>
+          </div>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><Close /></button>
+        </header>
+        <p className="muted">Subscribe once and your Manuscript events show up in Apple or Google Calendar, in your own timezone, and keep updating. Changes are made here.</p>
+        {error && <p className="cal-error">{error}</p>}
+        <div className="cal-sync-actions">
+          <a className={`btn cal-sync-btn ${token ? '' : 'disabled'}`} href={webcal || undefined}>
+            <CalendarDays size={18} /> Apple Calendar
+          </a>
+          <a className={`btn cal-sync-btn ${token ? '' : 'disabled'}`} href={token ? `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}` : undefined} target="_blank" rel="noreferrer">
+            <GoogleMark /> Google Calendar
+          </a>
+        </div>
+        <label className="field">
+          <span className="field-label">Or copy your private link (Outlook, other apps)</span>
+          <span className="cal-link">
+            <input readOnly value={url} placeholder="Making your link…" onFocus={(e) => e.target.select()} />
+            <button type="button" className="btn" onClick={copy} disabled={!url}>{copied ? <Check size={15} /> : <Copy size={15} />} {copied ? 'Copied' : 'Copy'}</button>
+          </span>
+        </label>
+        <p className="muted cal-fine">Google refreshes subscribed calendars every few hours, Apple about every hour. Anyone with this link can see your events. <button type="button" className="link-btn" onClick={reset} disabled={!token}>Make a new link</button></p>
+      </div>
+    </div>
+  )
+}

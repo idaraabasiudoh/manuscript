@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/calendar/feed/:token",
+      "destination": "https://wbcrptqnvwqppqkzkvqg.supabase.co/functions/v1/calendar?token=:token"
+    },
+    {
       "source": "/:id([a-z0-9][a-z0-9-]{1,46}[a-z0-9])/:block?",
       "has": [
         {
@@ -11,6 +15,9 @@
       ],
       "destination": "/api/page?id=:id"
     },
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
   ]
 }

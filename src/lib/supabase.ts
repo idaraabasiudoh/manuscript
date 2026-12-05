@@ -477,3 +477,34 @@ export const addBoardItem = (project: string, f: FileData & { width?: number; he
 export const updateBoardItem = (id: string, patch: { caption?: string; position?: number }) =>
   rpc<BoardItem>('update_board_item', { p_id: id, p_caption: patch.caption ?? null, p_position: patch.position ?? null })
 export const deleteBoardItem = (id: string) => rpc<void>('delete_board_item', { p_id: id })
+
+// ---- Calendar -----------------------------------------------------------------
+
+export type EventKind = 'script' | 'shoot' | 'meeting' | 'deadline' | 'other'
+
+/** One of your calendar events. All-day events keep their dates in `starts`/`ends` at midnight UTC (ends = last day). */
+export type CalEvent = {
+  id: string
+  title: string
+  kind: EventKind
+  starts: string
+  ends: string
+  allDay: boolean
+  timezone: string
+  location: string
+  notes: string
+  projectId: string | null
+  projectTitle?: string | null
+}
+export type EventInput = Omit<CalEvent, 'id' | 'projectTitle'>
+
+export const listEvents = (from: Date, to: Date) => rpc<CalEvent[]>('list_events', { p_from: from.toISOString(), p_to: to.toISOString() })
+export const saveEvent = (id: string | null, e: EventInput) => rpc<CalEvent>('save_event', { p_id: id, p_event: e })
+export const deleteEvent = (id: string) => rpc<void>('delete_event', { p_id: id })
+export const calendarFeedToken = (reset = false) => rpc<string>('calendar_feed_token', { p_reset: reset })
+
+/** The subscription link for calendar apps: on the site's own address when deployed, straight to the function locally. */
+export function calendarFeedUrl(token: string) {
+  const local = /^(localhost|127\.|\[::1\])/.test(window.location.hostname)
+  return local ? `${SUPABASE_URL}/functions/v1/calendar?token=${token}` : `${window.location.origin}/calendar/feed/${token}.ics`
+}

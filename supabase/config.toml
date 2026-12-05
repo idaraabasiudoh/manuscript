@@ -12,3 +12,7 @@ verify_jwt = false
 
 [functions.signup]
 verify_jwt = false
+
+# Calendar feed: opened by Apple/Google Calendar with only the private token in the link.
+[functions.calendar]
+verify_jwt = false

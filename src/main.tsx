@@ -6,6 +6,7 @@ import { UsernameSetup } from './components/AuthCard'
 import { AuthProvider, useAuth } from './lib/auth'
 import { isConfigured } from './lib/supabase'
 import { AllProjectsPage } from './pages/AllProjects'
+import { CalendarPage } from './pages/Calendar'
 import { HomePage } from './pages/Home'
 import { ProjectPage } from './pages/Project'
 import { SettingsPage } from './pages/Settings'
@@ -41,6 +42,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="/" element={<HomePage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/projects" element={<AllProjectsPage />} />
+              <Route path="/calendar" element={<CalendarPage />} />
               {/* One route for the project and a block opened full screen, so switching keeps state */}
               <Route path="/:id/board/:itemSlug?" element={<ProjectPage />} />
               <Route path="/:id/:blockId?" element={<ProjectPage />} />

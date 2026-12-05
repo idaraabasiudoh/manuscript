@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { CalendarDays } from 'lucide-react'
 import { AuthCard } from '../components/AuthCard'
 import { ArrowRight, KindIcon, Logo, ThemeToggle } from '../components/Icons'
 import { ProjectList } from '../components/ProjectList'
@@ -29,6 +30,11 @@ export function HomePage() {
       <header className="home-top">
         <Logo />
         <div className="home-top-end">
+          {session && profile?.username && (
+            <Link to="/calendar" className="icon-btn" title="Calendar" aria-label="Calendar">
+              <CalendarDays size={18} strokeWidth={1.8} />
+            </Link>
+          )}
           {session && profile?.username ? (
             <Link to="/settings" className="account-chip" title="Settings">
               <span className="account-avatar">{profile.username[0]}</span>
