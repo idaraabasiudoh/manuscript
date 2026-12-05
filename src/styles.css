@@ -2165,7 +2165,7 @@ body:has(.viewer) .chat-fab { display: none; }
 .cal-chip {
   --k: #5f6b7a; display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; padding: 3px 7px; border: 0; border-radius: 7px;
   background: color-mix(in srgb, var(--k) 14%, transparent); color: var(--text); font: 500 12px/1.35 var(--sans); text-align: left; cursor: pointer;
-  border-left: 3px solid var(--k); transition: transform 0.12s, background 0.15s;
+  transition: transform 0.12s, background 0.15s;
 }
 .cal-chip:hover { background: color-mix(in srgb, var(--k) 24%, transparent); transform: translateY(-1px); }
 .cal-chip.all { background: var(--k); color: #fff; border-left-color: transparent; }
@@ -2183,10 +2183,10 @@ body:has(.viewer) .chat-fab { display: none; }
 .cal-list-day h2 span { color: var(--muted); font-weight: 500; text-transform: uppercase; font-size: 12px; letter-spacing: 0.06em; }
 .cal-list-day h2 em { font-style: normal; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--text); color: var(--bg); }
 .cal-row {
-  display: flex; gap: 14px; width: 100%; padding: 12px 14px; margin-bottom: 6px; border: 0; border-left: 4px solid var(--k, #5f6b7a);
-  border-radius: 12px; background: var(--surface); color: var(--text); text-align: left; font: inherit; cursor: pointer; transition: background 0.15s, transform 0.12s;
+  display: flex; gap: 14px; width: 100%; padding: 12px 14px; margin-bottom: 6px; border: 0;
+  border-radius: 12px; background: color-mix(in srgb, var(--k, #5f6b7a) 12%, var(--bg)); color: var(--text); text-align: left; font: inherit; cursor: pointer; transition: background 0.15s, transform 0.12s;
 }
-.cal-row:hover { background: var(--surface-2); transform: translateX(2px); }
+.cal-row:hover { background: color-mix(in srgb, var(--k, #5f6b7a) 20%, var(--bg)); transform: translateX(2px); }
 .cal-row-time { flex: none; width: 128px; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; padding-top: 1px; }
 .cal-row-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .cal-row-main strong { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
@@ -2245,9 +2245,9 @@ body:has(.viewer) .chat-fab { display: none; }
 
 /* Other calendars (read-only) */
 .cal-dot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--k, #5f6b7a); }
-.cal-chip.ext { border-left-style: dotted; }
+.cal-chip.ext { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--k) 16%, transparent) 0 6px, color-mix(in srgb, var(--k) 9%, transparent) 6px 12px); }
 .cal-chip.ext.all { background: color-mix(in srgb, var(--k) 70%, var(--bg)); }
-.cal-row.ext { background: transparent; border: 1px solid var(--line); border-left: 4px solid var(--k, #5f6b7a); }
+.cal-row.ext { background: transparent; border: 1px solid var(--line); }
 .cal-row.ext:hover { background: var(--surface); }
 .cal-ext-when { margin: 0; font-size: 15px; font-weight: 500; }
 .cal-ext-line { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-2); font-size: 14px; }
