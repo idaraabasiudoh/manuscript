@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowLeft, CalendarDays, Camera, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Download, Flag, Globe,
-  List, MapPin, Plus, RefreshCw, Users, type LucideIcon,
+  List, MapPin, Plus, RefreshCw, Trash2, Users, type LucideIcon,
 } from 'lucide-react'
 import { AuthCard } from '../components/AuthCard'
 import { Close, Logo, ThemeToggle } from '../components/Icons'
 import { useAuth } from '../lib/auth'
 import {
-  calendarFeedToken, calendarFeedUrl, deleteEvent, listEvents, listMyProjects, saveEvent,
-  type CalEvent, type EventInput, type EventKind, type ProjectSummary,
+  addCalendarSource, calendarFeedToken, calendarFeedUrl, deleteCalendarSource, deleteEvent, listCalendarSources, listEvents,
+  listExternalEvents, listMyProjects, saveEvent, type CalSource, type CalEvent, type EventInput, type EventKind, type ProjectSummary,
 } from '../lib/supabase'
 import { addDays, allZones, browserZone, clock, dayKey, formatDay, formatTime, monthGrid, monthOf, zonedToDate, zoneLabel } from '../lib/time'
 import { load, save } from '../lib/util'
@@ -31,6 +31,11 @@ function span(e: CalEvent, zone: string): [string, string] {
   return [dayKey(start, zone), dayKey(end, zone)]
 }
 
+/** An event on the page: one of yours, or (with `source`) one from another calendar, read-only. */
+type Shown = CalEvent & { source?: CalSource }
+
+const SOURCE_COLORS = ['#0b8043', '#3f51b5', '#d50000', '#f4511e', '#8e24aa', '#039be5', '#616161', '#e67c73']
+
 type Draft = { id: string | null; event: EventInput & { projectTitle?: string | null } }
 
 export function CalendarPage() {
@@ -46,6 +51,10 @@ export function CalendarPage() {
   const [error, setError] = useState('')
   const [draft, setDraft] = useState<Draft | null>(null)
   const [syncOpen, setSyncOpen] = useState(false)
+  const [sources, setSources] = useState<CalSource[]>([])
+  const [external, setExternal] = useState<Shown[]>([])
+  const [sourceErrors, setSourceErrors] = useState<Record<string, string>>({})
+  const [viewing, setViewing] = useState<Shown | null>(null)
 
   useEffect(() => {
     document.title = 'Calendar · Manuscript'
@@ -70,15 +79,43 @@ export function CalendarPage() {
   }, [range, session])
   useEffect(reload, [reload])
 
+  const loadSources = useCallback(() => {
+    if (session) listCalendarSources().then(setSources, () => {})
+  }, [session])
+  useEffect(loadSources, [loadSources])
+
+  // Other calendars load separately (they can be slower) and never block your own events.
+  useEffect(() => {
+    if (!session || !sources.length) return setExternal([])
+    let stale = false
+    listExternalEvents(range[0], range[1]).then(
+      ({ events, errors }) => {
+        if (stale) return
+        const byId = new Map(sources.map((x) => [x.id, x]))
+        setExternal(
+          events.flatMap((e) => {
+            const source = byId.get(e.sourceId)
+            return source ? [{ ...e, kind: 'other' as const, timezone: '', projectId: null, source }] : []
+          }),
+        )
+        setSourceErrors(Object.fromEntries(errors.map((x) => [x.sourceId, x.message])))
+      },
+      () => {},
+    )
+    return () => {
+      stale = true
+    }
+  }, [range, session, sources])
+
   const byDay = useMemo(() => {
-    const map = new Map<string, CalEvent[]>()
-    for (const e of events ?? []) {
+    const map = new Map<string, Shown[]>()
+    for (const e of [...(events ?? []), ...external]) {
       const [a, b] = span(e, zone)
       for (let d = a, i = 0; d <= b && i < 62; d = addDays(d, 1), i++) map.set(d, [...(map.get(d) ?? []), e])
     }
     for (const list of map.values()) list.sort((x, y) => Number(y.allDay) - Number(x.allDay) || x.starts.localeCompare(y.starts))
     return map
-  }, [events, zone])
+  }, [events, external, zone])
 
   const newEvent = (day = today) => {
     const now = new Date()
@@ -167,7 +204,13 @@ export function CalendarPage() {
                     {Number(d.slice(8))}
                   </button>
                   {list.slice(0, 3).map((e) => (
-                    <button key={e.id} className={`cal-chip k-${e.kind} ${e.allDay ? 'all' : ''}`} onClick={() => setDraft({ id: e.id, event: e })} title={e.title}>
+                    <button
+                      key={e.id}
+                      className={`cal-chip k-${e.kind} ${e.allDay ? 'all' : ''} ${e.source ? 'ext' : ''}`}
+                      style={e.source ? ({ '--k': e.source.color } as CSSProperties) : undefined}
+                      onClick={() => (e.source ? setViewing(e) : setDraft({ id: e.id, event: e }))}
+                      title={e.source ? `${e.title} · ${e.source.name}` : e.title}
+                    >
                       {!e.allDay && span(e, zone)[0] === d && <span className="cal-chip-time">{formatTime(new Date(e.starts), zone)}</span>}
                       <span className="truncate">{e.title}</span>
                     </button>
@@ -198,14 +241,19 @@ export function CalendarPage() {
                 {byDay.get(d)!.map((e) => {
                   const K = kindOf(e.kind)
                   return (
-                    <button key={e.id} className={`cal-row k-${e.kind}`} onClick={() => setDraft({ id: e.id, event: e })}>
+                    <button
+                      key={e.id}
+                      className={`cal-row k-${e.kind} ${e.source ? 'ext' : ''}`}
+                      style={e.source ? ({ '--k': e.source.color } as CSSProperties) : undefined}
+                      onClick={() => (e.source ? setViewing(e) : setDraft({ id: e.id, event: e }))}
+                    >
                       <span className="cal-row-time">
                         {e.allDay ? 'All day' : `${formatTime(new Date(e.starts), zone)} – ${formatTime(new Date(e.ends), zone)}`}
                       </span>
                       <span className="cal-row-main">
                         <strong>{e.title}</strong>
                         <span className="cal-row-meta">
-                          <K.icon size={13} /> {K.label}
+                          {e.source ? <><span className="cal-dot" /> {e.source.name}</> : <><K.icon size={13} /> {K.label}</>}
                           {e.location && <><MapPin size={13} /> {e.location}</>}
                           {e.projectTitle !== undefined && e.projectId && <> · {e.projectTitle || e.projectId}</>}
                         </span>
@@ -227,7 +275,8 @@ export function CalendarPage() {
           onSaved={() => (setDraft(null), reload())}
         />
       )}
-      {syncOpen && <SyncDialog onClose={() => setSyncOpen(false)} />}
+      {syncOpen && <SyncDialog sources={sources} errors={sourceErrors} onSources={loadSources} onClose={() => setSyncOpen(false)} />}
+      {viewing && <ExternalDialog event={viewing} zone={zone} onClose={() => setViewing(null)} />}
     </div>
   )
 }
@@ -434,7 +483,102 @@ function GoogleMark() {
 }
 
 /** Subscribe from Apple or Google Calendar with a private link that stays up to date. */
-function SyncDialog({ onClose }: { onClose: () => void }) {
+/** An event from another calendar: shown, not edited here. */
+function ExternalDialog({ event: e, zone, onClose }: { event: Shown; zone: string; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => ev.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  const [a, b] = span(e, zone)
+  const when = e.allDay
+    ? a === b ? formatDay(a, { dateStyle: 'full' }) : `${formatDay(a, { day: 'numeric', month: 'short' })} – ${formatDay(b, { day: 'numeric', month: 'short', year: 'numeric' })}`
+    : `${formatDay(a, { weekday: 'long', day: 'numeric', month: 'long' })}, ${formatTime(new Date(e.starts), zone)} – ${formatTime(new Date(e.ends), zone)}`
+  return (
+    <div className="overlay" onMouseDown={(ev) => ev.target === ev.currentTarget && onClose()}>
+      <div className="dialog cal-dialog cal-ext" style={{ '--k': e.source?.color } as CSSProperties}>
+        <header className="dialog-head">
+          <div>
+            <p className="mono-label"><span className="cal-dot" /> {e.source?.name} · read-only</p>
+            <h2>{e.title}</h2>
+          </div>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><Close /></button>
+        </header>
+        <p className="cal-ext-when">{when} <span className="muted">({zoneLabel(zone)})</span></p>
+        {e.location && <p className="cal-ext-line"><MapPin size={15} /> {e.location}</p>}
+        {e.notes && <p className="cal-ext-notes">{e.notes}</p>}
+        <p className="muted cal-fine">This event comes from {e.source?.name}. Change it there; it updates here within a few minutes.</p>
+      </div>
+    </div>
+  )
+}
+
+/** Manage the calendars shown next to yours. */
+function OtherCalendars({ sources, errors, onSources }: { sources: CalSource[]; errors: Record<string, string>; onSources: () => void }) {
+  const [name, setName] = useState('')
+  const [url, setUrl] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [help, setHelp] = useState(false)
+  const add = async (ev: FormEvent) => {
+    ev.preventDefault()
+    if (!url.trim()) return
+    setBusy(true)
+    setError('')
+    try {
+      const guess = /google\.com/.test(url) ? 'Google Calendar' : /icloud\.com/.test(url) ? 'Apple Calendar' : 'Calendar'
+      await addCalendarSource(name.trim() || guess, url.trim(), SOURCE_COLORS[sources.length % SOURCE_COLORS.length])
+      setName('')
+      setUrl('')
+      onSources()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const remove = async (s: CalSource) => {
+    if (!confirm(`Stop showing “${s.name}”? Nothing changes in that calendar.`)) return
+    await deleteCalendarSource(s.id).catch(() => {})
+    onSources()
+  }
+  return (
+    <section className="cal-sources">
+      <h3>Show your other calendars here</h3>
+      <p className="muted cal-fine">Paste a calendar’s private link and its events appear next to yours, read-only, in your timezone.</p>
+      {sources.length > 0 && (
+        <ul className="cal-source-list">
+          {sources.map((s) => (
+            <li key={s.id} style={{ '--k': s.color } as CSSProperties}>
+              <span className="cal-dot" />
+              <span className="cal-source-name">
+                <strong className="truncate">{s.name}</strong>
+                {errors[s.id] && <span className="cal-source-error">{errors[s.id]}</span>}
+              </span>
+              <button type="button" className="icon-btn" onClick={() => remove(s)} aria-label={`Remove ${s.name}`} title="Stop showing"><Trash2 size={15} /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form className="cal-source-add" onSubmit={add}>
+        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Paste a calendar link (https:// or webcal://)" aria-label="Calendar link" />
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name (optional)" aria-label="Calendar name" maxLength={80} />
+        <button className="btn primary" disabled={busy || !url.trim()}>{busy ? 'Adding…' : 'Add'}</button>
+      </form>
+      {error && <p className="cal-error">{error}</p>}
+      <button type="button" className="link-btn cal-fine" onClick={() => setHelp((h) => !h)}>{help ? 'Hide' : 'Where do I find the link?'}</button>
+      {help && (
+        <div className="cal-help">
+          <p><strong>Google Calendar</strong> (on a computer): Settings → pick the calendar under “Settings for my calendars” → “Integrate calendar” → copy <em>Secret address in iCal format</em>.</p>
+          <p><strong>Apple Calendar</strong> (iPhone): Calendar → Calendars → tap ⓘ next to a calendar → turn on <em>Public Calendar</em> → Share Link → Copy. On a Mac: right-click the calendar → Share Calendar → Public Calendar.</p>
+          <p className="muted">Anyone with these links can see those events, so only paste them here.</p>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function SyncDialog({ sources, errors, onSources, onClose }: { sources: CalSource[]; errors: Record<string, string>; onSources: () => void; onClose: () => void }) {
   const [token, setToken] = useState('')
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
@@ -467,7 +611,7 @@ function SyncDialog({ onClose }: { onClose: () => void }) {
         <header className="dialog-head">
           <div>
             <p className="mono-label"><RefreshCw size={13} /> Sync</p>
-            <h2>See it in your calendar app</h2>
+            <h2>Sync calendars</h2>
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="Close"><Close /></button>
         </header>
@@ -489,6 +633,7 @@ function SyncDialog({ onClose }: { onClose: () => void }) {
           </span>
         </label>
         <p className="muted cal-fine">Google refreshes subscribed calendars every few hours, Apple about every hour. Anyone with this link can see your events. <button type="button" className="link-btn" onClick={reset} disabled={!token}>Make a new link</button></p>
+        <OtherCalendars sources={sources} errors={errors} onSources={onSources} />
       </div>
     </div>
   )

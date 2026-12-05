@@ -508,3 +508,25 @@ export function calendarFeedUrl(token: string) {
   const local = /^(localhost|127\.|\[::1\])/.test(window.location.hostname)
   return local ? `${SUPABASE_URL}/functions/v1/calendar?token=${token}` : `${window.location.origin}/calendar/feed/${token}.ics`
 }
+
+/** Another calendar (Google, iCloud, any .ics link) shown read-only next to your events. */
+export type CalSource = { id: string; name: string; url: string; color: string }
+/** An event from another calendar. */
+export type ExternalEvent = { id: string; sourceId: string; title: string; starts: string; ends: string; allDay: boolean; location: string; notes: string }
+
+export const listCalendarSources = () => rpc<CalSource[]>('list_calendar_sources', {})
+export const addCalendarSource = (name: string, url: string, color: string) => rpc<CalSource>('add_calendar_source', { p_name: name, p_url: url, p_color: color })
+export const updateCalendarSource = (id: string, name: string, color: string) => rpc<CalSource>('update_calendar_source', { p_id: id, p_name: name, p_color: color })
+export const deleteCalendarSource = (id: string) => rpc<void>('delete_calendar_source', { p_id: id })
+
+/** Events from your other calendars in a range (fetched and expanded on the server). */
+export async function listExternalEvents(from: Date, to: Date): Promise<{ events: ExternalEvent[]; errors: { sourceId: string; message: string }[] }> {
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/calendar-import`, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${await bearer()}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: from.toISOString(), to: to.toISOString() }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.error ?? 'Other calendars couldn’t be loaded')
+  return data
+}

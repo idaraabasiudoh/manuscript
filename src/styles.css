@@ -2242,3 +2242,28 @@ body:has(.viewer) .chat-fab { display: none; }
   .cal-when { grid-template-columns: 1fr; }
   .cal-sync-actions { grid-template-columns: 1fr; }
 }
+
+/* Other calendars (read-only) */
+.cal-dot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--k, #5f6b7a); }
+.cal-chip.ext { border-left-style: dotted; }
+.cal-chip.ext.all { background: color-mix(in srgb, var(--k) 70%, var(--bg)); }
+.cal-row.ext { background: transparent; border: 1px solid var(--line); border-left: 4px solid var(--k, #5f6b7a); }
+.cal-row.ext:hover { background: var(--surface); }
+.cal-ext-when { margin: 0; font-size: 15px; font-weight: 500; }
+.cal-ext-line { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-2); font-size: 14px; }
+.cal-ext-notes { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--surface); font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
+.cal-sources { display: flex; flex-direction: column; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+.cal-sources h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.cal-sources .cal-fine { margin: 0; }
+.cal-source-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.cal-source-list li { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 12px; background: var(--surface); }
+.cal-source-name { display: flex; flex-direction: column; flex: 1; min-width: 0; font-size: 14px; }
+.cal-source-error { font-size: 12px; color: var(--danger, #d93025); }
+.cal-source-add { display: grid; grid-template-columns: 1fr 160px auto; gap: 6px; }
+.cal-source-add input { min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--text); font: 14px var(--sans); }
+.cal-help { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--surface); font-size: 13.5px; line-height: 1.5; }
+.cal-help p { margin: 0; }
+.cal-sources > .link-btn { align-self: flex-start; }
+@media (max-width: 640px) {
+  .cal-source-add { grid-template-columns: 1fr; }
+}
