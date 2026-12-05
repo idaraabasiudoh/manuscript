@@ -2376,3 +2376,27 @@ body:has(.viewer) .chat-fab { display: none; }
 .notif-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .notif-text .muted { font-size: 12px; }
 .cal-people-note { margin-left: auto; font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+/* Calendar header: title with arrows, then the controls. On phones everything fits in two tidy rows. */
+.cal-title-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.cal-arrows { display: inline-flex; gap: 4px; flex: none; }
+.cal-arrows .icon-btn { background: var(--surface); }
+@media (max-width: 640px) {
+  .cal-top { gap: 8px; padding-top: calc(env(safe-area-inset-top) + 10px); padding-bottom: 8px; }
+  .cal-top .logo-word { display: none; }
+  .cal-top-start, .cal-top-end { gap: 6px; }
+  .cal-top .icon-btn, .cal-top .btn, .cal-zone { height: 36px; }
+  .cal-top .icon-btn { width: 36px; }
+  .cal-head { flex-direction: column; align-items: stretch; gap: 10px; }
+  .cal-title-row { justify-content: space-between; }
+  .cal-title { font-size: 24px; letter-spacing: -0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .cal-arrows .icon-btn { width: 36px; height: 36px; }
+  .cal-nav { flex-wrap: nowrap; justify-content: space-between; gap: 6px; }
+  .cal-nav > .btn, .cal-people > .btn { height: 38px; padding: 0 12px; }
+  .cal-nav .segmented { flex: 1 1 auto; display: flex; justify-content: space-between; max-width: 190px; }
+  .cal-nav .segmented button { flex: 1; justify-content: center; }
+  .cal-nav > .btn.primary { width: 44px; padding: 0; justify-content: center; }
+  .tg-scroll { height: calc(100svh - 250px); min-height: 320px; }
+  .cal-people-menu { right: auto; left: 50%; transform: translateX(-50%); position: fixed; top: 150px; width: min(320px, calc(100vw - 24px)); }
+  .notif-menu { position: fixed; left: 12px; right: 12px; top: calc(env(safe-area-inset-top) + 60px); width: auto; }
+}

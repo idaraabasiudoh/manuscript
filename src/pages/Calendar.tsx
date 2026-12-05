@@ -381,11 +381,15 @@ export function CalendarPage() {
 
       <main className="cal-main">
         <div className="cal-head">
-          <h1 className="cal-title">{title}</h1>
+          <div className="cal-title-row">
+            <h1 className="cal-title">{title}</h1>
+            <span className="cal-arrows">
+              <button className="icon-btn" onClick={() => move(-1)} aria-label="Previous"><ChevronLeft size={18} /></button>
+              <button className="icon-btn" onClick={() => move(1)} aria-label="Next"><ChevronRight size={18} /></button>
+            </span>
+          </div>
           <div className="cal-nav">
-            <button className="icon-btn" onClick={() => move(-1)} aria-label="Previous"><ChevronLeft size={18} /></button>
             <button className="btn" onClick={() => setFocus(today)}>Today</button>
-            <button className="icon-btn" onClick={() => move(1)} aria-label="Next"><ChevronRight size={18} /></button>
             <div className="segmented" role="group" aria-label="View">
               <button className={view === 'day' ? 'on' : ''} onClick={() => setView('day')} title="Day"><Square size={14} /> <span className="hide-sm">Day</span></button>
               <button className={view === 'week' ? 'on' : ''} onClick={() => setView('week')} title={narrow ? '3 days' : 'Week'}><Columns3 size={14} /> <span className="hide-sm">Week</span></button>
