@@ -2294,12 +2294,13 @@ body:has(.viewer) .chat-fab { display: none; }
 .tg-col.today { background-color: color-mix(in srgb, var(--accent) 4%, transparent); }
 .tg-event {
   position: absolute; display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 3px 6px; overflow: hidden;
-  border: 0; border-left: 3px solid var(--k, #5f6b7a); border-radius: 6px;
-  background: color-mix(in srgb, var(--k, #5f6b7a) 16%, var(--bg)); color: var(--text);
-  box-shadow: 0 0 0 1px var(--bg); text-align: left; font-size: 12px; line-height: 1.25; cursor: pointer; z-index: 1;
+  left: calc(var(--col) / var(--cols) * 100% + 2px); width: calc(100% / var(--cols) - 4px);
+  border: 0; border-radius: 6px;
+  background: color-mix(in srgb, var(--k, #5f6b7a) 20%, var(--bg)); color: var(--text);
+  box-shadow: 0 0 0 1.5px var(--bg); text-align: left; font-size: 12px; line-height: 1.25; cursor: pointer;
 }
-.tg-event:hover { background: color-mix(in srgb, var(--k, #5f6b7a) 26%, var(--bg)); z-index: 2; }
-.tg-event.ext { border-left-style: dotted; }
+.tg-event:hover { background: color-mix(in srgb, var(--k, #5f6b7a) 30%, var(--bg)); z-index: 20 !important; }
+.tg-event.ext { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--k, #5f6b7a) 20%, var(--bg)) 0 6px, color-mix(in srgb, var(--k, #5f6b7a) 13%, var(--bg)) 6px 12px); }
 .tg-event.short { flex-direction: row; align-items: baseline; gap: 6px; padding-top: 1px; padding-bottom: 1px; }
 .tg-event.cont-top { border-top-left-radius: 0; border-top-right-radius: 0; }
 .tg-event.cont-bottom { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
@@ -2313,5 +2314,9 @@ body:has(.viewer) .chat-fab { display: none; }
   .tg { --gut: 40px; border-radius: 10px; }
   .tg-scroll { height: calc(100dvh - 230px); }
   .tg-event { padding: 2px 4px; font-size: 11px; }
+  /* Narrow columns: overlapping events cascade instead of splitting the width, so every name keeps most of the column. */
+  .tg-event { left: calc(var(--col) * 14px + 1px); width: calc(100% - var(--col) * 14px - 2px); }
+  .tg-title { -webkit-line-clamp: 2; word-break: break-word; }
+  .tg-event.short .tg-time { display: none; }
   .tg-event .tg-time { font-size: 10px; }
 }

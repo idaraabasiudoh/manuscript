@@ -163,8 +163,9 @@ export function TimeGrid({ days, today, zone, byDay, onOpen, onNew, onDay }: Pro
                     style={{
                       top: (top / 60) * HOUR,
                       height: height - 2,
-                      left: `calc(${(col / cols) * 100}% + 2px)`,
-                      width: `calc(${100 / cols}% - 4px)`,
+                      '--col': col,
+                      '--cols': cols,
+                      zIndex: 1 + col,
                       ...(e.source ? { '--k': e.source.color } : {}),
                     } as CSSProperties}
                     onClick={() => onOpen(e)}
