@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties, type For
 import { Link } from 'react-router-dom'
 import {
   ArrowLeft, CalendarDays, Camera, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Download, Flag, Globe,
-  Columns3, List, MapPin, Square, Plus, RefreshCw, Trash2, Users, type LucideIcon,
+  ChevronDown, Columns3, List, MapPin, Square, Plus, RefreshCw, Trash2, Users, type LucideIcon,
 } from 'lucide-react'
 import { AuthCard } from '../components/AuthCard'
 import { TimeGrid } from '../components/TimeGrid'
@@ -568,6 +568,31 @@ function ExternalDialog({ event: e, zone, onClose }: { event: Shown; zone: strin
 }
 
 /** Manage the calendars shown next to yours. */
+const LINK_STEPS = [
+  {
+    name: 'Google Calendar',
+    icon: <GoogleMark />,
+    steps: [
+      'Open calendar.google.com on a computer',
+      'Click the gear, then Settings',
+      'Pick your calendar under “Settings for my calendars”',
+      'Open “Integrate calendar”',
+      'Copy “Secret address in iCal format” and paste it above',
+    ],
+  },
+  {
+    name: 'Apple Calendar',
+    icon: <CalendarDays size={16} />,
+    steps: [
+      'On iPhone, open Calendar and tap Calendars',
+      'Tap ⓘ next to the calendar',
+      'Turn on Public Calendar',
+      'Tap Share Link, then Copy, and paste it above',
+      'On a Mac: right-click the calendar, then Share Calendar, then Public Calendar',
+    ],
+  },
+]
+
 function OtherCalendars({ sources, errors, onSources }: { sources: CalSource[]; errors: Record<string, string>; onSources: () => void }) {
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
@@ -623,9 +648,15 @@ function OtherCalendars({ sources, errors, onSources }: { sources: CalSource[]; 
       <button type="button" className="link-btn cal-fine" onClick={() => setHelp((h) => !h)}>{help ? 'Hide' : 'Where do I find the link?'}</button>
       {help && (
         <div className="cal-help">
-          <p><strong>Google Calendar</strong> (on a computer): Settings → pick the calendar under “Settings for my calendars” → “Integrate calendar” → copy <em>Secret address in iCal format</em>.</p>
-          <p><strong>Apple Calendar</strong> (iPhone): Calendar → Calendars → tap ⓘ next to a calendar → turn on <em>Public Calendar</em> → Share Link → Copy. On a Mac: right-click the calendar → Share Calendar → Public Calendar.</p>
-          <p className="muted">Anyone with these links can see those events, so only paste them here.</p>
+          {LINK_STEPS.map((g) => (
+            <details key={g.name} className="cal-help-item">
+              <summary>{g.icon} <strong>{g.name}</strong><ChevronDown size={16} className="cal-help-chev" /></summary>
+              <ol className="cal-steps">
+                {g.steps.map((step, i) => <li key={i}>{step}</li>)}
+              </ol>
+            </details>
+          ))}
+          <p className="muted cal-fine">Anyone with these links can see those events, so only paste them here.</p>
         </div>
       )}
     </section>

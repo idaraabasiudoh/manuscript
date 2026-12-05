@@ -2261,7 +2261,16 @@ body:has(.viewer) .chat-fab { display: none; }
 .cal-source-error { font-size: 12px; color: var(--danger, #d93025); }
 .cal-source-add { display: grid; grid-template-columns: 1fr 160px auto; gap: 6px; }
 .cal-source-add input { min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--text); font: 14px var(--sans); }
-.cal-help { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--surface); font-size: 13.5px; line-height: 1.5; }
+.cal-help { display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; line-height: 1.5; }
+.cal-help-item { border-radius: 12px; background: var(--surface); overflow: hidden; }
+.cal-help-item summary { display: flex; align-items: center; gap: 10px; padding: 11px 14px; cursor: pointer; list-style: none; }
+.cal-help-item summary::-webkit-details-marker { display: none; }
+.cal-help-item summary:hover { background: var(--surface-2); }
+.cal-help-chev { margin-left: auto; color: var(--muted); transition: transform 0.2s; }
+.cal-help-item[open] .cal-help-chev { transform: rotate(180deg); }
+.cal-steps { counter-reset: step; list-style: none; margin: 0; padding: 2px 14px 12px; display: flex; flex-direction: column; gap: 8px; }
+.cal-steps li { counter-increment: step; display: flex; gap: 10px; align-items: flex-start; }
+.cal-steps li::before { content: counter(step); flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; border: 1.5px solid var(--line-strong); background: var(--bg); color: var(--muted); font-size: 11px; font-weight: 600; }
 .cal-help p { margin: 0; }
 .cal-sources > .link-btn { align-self: flex-start; }
 @media (max-width: 640px) {
