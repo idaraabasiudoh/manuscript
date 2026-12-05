@@ -2329,3 +2329,32 @@ body:has(.viewer) .chat-fab { display: none; }
   .tg-event.short .tg-time { display: none; }
   .tg-event .tg-time { font-size: 10px; }
 }
+
+/* People: whose calendars are on the page (a dropdown checklist), and guests on an event. */
+.cal-people { position: relative; }
+.cal-people > .btn.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.cal-people-dots { display: inline-flex; margin-left: 2px; }
+.cal-people-dots span { width: 10px; height: 10px; margin-left: -3px; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg); }
+.cal-people-menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 260px; max-width: calc(100vw - 24px); padding: 8px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--bg); box-shadow: var(--shadow, 0 10px 30px rgba(0,0,0,.12));
+  display: flex; flex-direction: column; gap: 2px;
+}
+.cal-people-hint { margin: 2px 8px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.cal-people-list { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.cal-people-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px; border-radius: 9px; font-size: 14px; cursor: pointer; }
+.cal-people-row:hover { background: var(--surface); }
+.cal-people-row input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); flex: none; }
+.cal-people-swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.cal-people-search { margin: 4px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--text); font: inherit; font-size: 13.5px; }
+.cal-people-menu .cal-fine { margin: 6px 8px 2px; }
+.cal-guests { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.cal-guests:focus-within { border-color: var(--accent); }
+.cal-guest { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 9px; border-radius: 999px; background: var(--surface-2); font-size: 13px; }
+.cal-guest button { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.cal-guest button:hover { background: var(--surface-3); color: var(--text); }
+.cal-guest-input { flex: 1 1 140px; display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.cal-guest-input input { flex: 1; min-width: 0; padding: 4px 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 14px; }
+.cal-guest-suggest { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 5; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); box-shadow: 0 8px 24px rgba(0,0,0,.1); display: flex; flex-direction: column; }
+.cal-guest-suggest button { padding: 8px 10px; border: 0; border-radius: 7px; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.cal-guest-suggest button:hover { background: var(--surface); }

@@ -495,12 +495,27 @@ export type CalEvent = {
   notes: string
   projectId: string | null
   projectTitle?: string | null
+  /** False when you're a guest on someone else's event. */
+  mine?: boolean
+  /** The owner's username. */
+  owner?: string | null
+  /** Other Manuscript users on the event, by username. */
+  guests?: string[]
+  /** Someone else's event you're not on: only the times are known. */
+  busy?: boolean
+  /** Whose calendar it came from, when looking at other people's calendars. */
+  person?: string
 }
-export type EventInput = Omit<CalEvent, 'id' | 'projectTitle'>
+export type EventInput = Omit<CalEvent, 'id' | 'projectTitle' | 'mine' | 'owner' | 'busy' | 'person'>
 
 export const listEvents = (from: Date, to: Date) => rpc<CalEvent[]>('list_events', { p_from: from.toISOString(), p_to: to.toISOString() })
 export const saveEvent = (id: string | null, e: EventInput) => rpc<CalEvent>('save_event', { p_id: id, p_event: e })
 export const deleteEvent = (id: string) => rpc<void>('delete_event', { p_id: id })
+export const leaveEvent = (id: string) => rpc<void>('leave_event', { p_id: id })
+/** People you work with (you share a project or an event): whose calendars you can see and who you can add. */
+export const calendarPeople = () => rpc<string[]>('calendar_people', {})
+export const listPeopleEvents = (usernames: string[], from: Date, to: Date) =>
+  rpc<CalEvent[]>('list_people_events', { p_usernames: usernames, p_from: from.toISOString(), p_to: to.toISOString() })
 export const calendarFeedToken = (reset = false) => rpc<string>('calendar_feed_token', { p_reset: reset })
 
 /** The subscription link for calendar apps: on the site's own address when deployed, straight to the function locally. */

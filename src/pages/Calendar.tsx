@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowLeft, CalendarDays, Camera, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Download, Flag, Globe,
-  ChevronDown, Columns3, List, MapPin, Square, Plus, RefreshCw, Trash2, Users, type LucideIcon,
+  ChevronDown, Columns3, List, MapPin, Square, Plus, RefreshCw, Trash2, UserPlus, Users, X, type LucideIcon,
 } from 'lucide-react'
 import { AuthCard } from '../components/AuthCard'
 import { TimeGrid } from '../components/TimeGrid'
 import { Close, Logo, ThemeToggle } from '../components/Icons'
 import { useAuth } from '../lib/auth'
 import {
-  addCalendarSource, calendarFeedToken, calendarFeedUrl, deleteCalendarSource, deleteEvent, listCalendarSources, listEvents,
+  addCalendarSource, calendarPeople, leaveEvent, listPeopleEvents, calendarFeedToken, calendarFeedUrl, deleteCalendarSource, deleteEvent, listCalendarSources, listEvents,
   listExternalEvents, listMyProjects, saveEvent, type CalSource, type CalEvent, type EventInput, type EventKind, type ProjectSummary,
 } from '../lib/supabase'
 import { addDays, allZones, weekday, browserZone, clock, dayKey, formatDay, formatTime, monthGrid, monthOf, zonedToDate, zoneLabel } from '../lib/time'
@@ -35,6 +35,97 @@ function span(e: CalEvent, zone: string): [string, string] {
 /** An event on the page: one of yours, or (with `source`) one from another calendar, read-only. */
 type Shown = CalEvent & { source?: CalSource }
 
+const PERSON_COLORS = ['#0891b2', '#db2777', '#65a30d', '#ea580c', '#4f46e5', '#0d9488', '#c026d3', '#ca8a04']
+
+/** Pick whose calendars show: you, and people you work with. A dropdown checklist. */
+function PeoplePicker({ me, showMine, setShowMine, known, people, setPeople, color }: {
+  me: string | null; showMine: boolean; setShowMine: (v: boolean) => void; known: string[]; people: string[]; setPeople: (v: string[]) => void; color: (u: string) => string
+}) {
+  const [open, setOpen] = useState(false)
+  const [q, setQ] = useState('')
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const off = (ev: MouseEvent) => box.current && !box.current.contains(ev.target as Node) && setOpen(false)
+    const esc = (ev: KeyboardEvent) => ev.key === 'Escape' && setOpen(false)
+    document.addEventListener('mousedown', off)
+    window.addEventListener('keydown', esc)
+    return () => (document.removeEventListener('mousedown', off), window.removeEventListener('keydown', esc))
+  }, [open])
+  const picked = people.filter((u) => known.includes(u))
+  const toggle = (u: string) => setPeople(people.includes(u) ? people.filter((x) => x !== u) : [...people, u])
+  const list = known.filter((u) => u.toLowerCase().includes(q.toLowerCase().replace(/^@/, '')))
+  return (
+    <div className="cal-people" ref={box}>
+      <button className={`btn ${picked.length ? 'on' : ''}`} onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Show other people's calendars">
+        <Users size={15} /> <span className="hide-sm">People</span>
+        {picked.length > 0 && (
+          <span className="cal-people-dots">{picked.slice(0, 4).map((u) => <span key={u} style={{ background: color(u) }} />)}</span>
+        )}
+      </button>
+      {open && (
+        <div className="cal-people-menu" role="menu">
+          <p className="cal-people-hint">Whose calendars to show</p>
+          <label className="cal-people-row">
+            <input type="checkbox" checked={showMine} onChange={(ev) => setShowMine(ev.target.checked)} />
+            <span className="cal-people-swatch" style={{ background: 'var(--accent)' }} />
+            <span className="truncate">Me{me ? ` (@${me})` : ''}</span>
+          </label>
+          {known.length > 6 && <input className="cal-people-search" value={q} onChange={(ev) => setQ(ev.target.value)} placeholder="Find someone" autoFocus />}
+          <div className="cal-people-list">
+            {list.map((u) => (
+              <label key={u} className="cal-people-row">
+                <input type="checkbox" checked={people.includes(u)} onChange={() => toggle(u)} />
+                <span className="cal-people-swatch" style={{ background: people.includes(u) ? color(u) : 'var(--line-strong)' }} />
+                <span className="truncate">@{u}</span>
+              </label>
+            ))}
+          </div>
+          {known.length === 0 && <p className="muted cal-fine">People you share a project or an event with show up here.</p>}
+          {picked.length > 0 && <p className="muted cal-fine">You see their events as Busy, with details only for events you're on.</p>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Add Manuscript users to an event by @username. */
+function GuestPicker({ guests, setGuests, known }: { guests: string[]; setGuests: (g: string[]) => void; known: string[] }) {
+  const [q, setQ] = useState('')
+  const add = (raw: string) => {
+    const u = raw.trim().replace(/^@/, '').toLowerCase()
+    if (u && !guests.some((g) => g.toLowerCase() === u)) setGuests([...guests, u])
+    setQ('')
+  }
+  const matches = q.trim() ? known.filter((u) => u.toLowerCase().includes(q.trim().replace(/^@/, '').toLowerCase()) && !guests.includes(u)).slice(0, 6) : []
+  return (
+    <div className="cal-guests">
+      {guests.map((g) => (
+        <span key={g} className="cal-guest">@{g}<button type="button" onClick={() => setGuests(guests.filter((x) => x !== g))} aria-label={`Remove @${g}`}><X size={12} /></button></span>
+      ))}
+      <span className="cal-guest-input">
+        <UserPlus size={15} />
+        <input
+          value={q}
+          onChange={(ev) => setQ(ev.target.value)}
+          onKeyDown={(ev) => {
+            if ((ev.key === 'Enter' || ev.key === ',') && q.trim()) (ev.preventDefault(), add(matches[0] ?? q))
+            if (ev.key === 'Backspace' && !q && guests.length) setGuests(guests.slice(0, -1))
+          }}
+          onBlur={() => q.trim() && add(q)}
+          placeholder={guests.length ? 'Add another' : 'Add people by @username'}
+          aria-label="Add a guest"
+        />
+      </span>
+      {matches.length > 0 && (
+        <div className="cal-guest-suggest">
+          {matches.map((u) => <button type="button" key={u} onMouseDown={(ev) => (ev.preventDefault(), add(u))}>@{u}</button>)}
+        </div>
+      )}
+    </div>
+  )
+}
+
 const SOURCE_COLORS = ['#0b8043', '#3f51b5', '#d50000', '#f4511e', '#8e24aa', '#039be5', '#616161', '#e67c73']
 
 const VIEWS = ['day', 'week', 'month', 'list'] as const
@@ -50,7 +141,7 @@ function rangeLabel(a: string, b: string) {
 type Draft = { id: string | null; event: EventInput & { projectTitle?: string | null } }
 
 export function CalendarPage() {
-  const { ready, session } = useAuth()
+  const { ready, session, profile } = useAuth()
   const [zone, setZone] = useState(() => {
     const z = load<string>('calendar:zone', '')
     return z && allZones().includes(z) ? z : browserZone()
@@ -86,6 +177,17 @@ export function CalendarPage() {
   const [external, setExternal] = useState<Shown[]>([])
   const [sourceErrors, setSourceErrors] = useState<Record<string, string>>({})
   const [viewing, setViewing] = useState<Shown | null>(null)
+  // Whose calendars are on the page: you (unless switched off) and the people you picked.
+  const [showMine, setShowMine] = useState(() => load('calendar:me', true))
+  const [people, setPeople] = useState<string[]>(() => load<string[]>('calendar:people', []))
+  const [known, setKnown] = useState<string[]>([])
+  const [others, setOthers] = useState<Shown[]>([])
+  useEffect(() => save('calendar:me', showMine), [showMine])
+  useEffect(() => save('calendar:people', people), [people])
+  useEffect(() => {
+    if (session) calendarPeople().then(setKnown, () => {})
+  }, [session])
+  const personColor = useCallback((u: string) => PERSON_COLORS[Math.max(0, people.indexOf(u)) % PERSON_COLORS.length], [people])
 
   useEffect(() => {
     document.title = 'Calendar · Manuscript'
@@ -138,15 +240,42 @@ export function CalendarPage() {
     }
   }, [range, session, sources])
 
+  useEffect(() => {
+    const picked = people.filter((u) => known.includes(u))
+    if (!session || !picked.length) return setOthers([])
+    let stale = false
+    listPeopleEvents(picked, range[0], range[1]).then(
+      (list) => {
+        if (stale) return
+        setOthers(
+          list.map((e) => ({
+            ...e,
+            id: `${e.person}:${e.id}`,
+            title: e.busy ? 'Busy' : e.title,
+            source: { id: `@${e.person}`, name: `@${e.person}`, color: personColor(e.person!), url: '', created: '' },
+          })),
+        )
+      },
+      () => {},
+    )
+    return () => {
+      stale = true
+    }
+  }, [range, session, people, known, personColor])
+
   const byDay = useMemo(() => {
     const map = new Map<string, Shown[]>()
-    for (const e of [...(events ?? []), ...external]) {
+    const own = showMine ? [...(events ?? []), ...external] : []
+    // Someone else's event you're also on shows once, as yours.
+    const ownIds = new Set(own.map((e) => e.id))
+    const theirs = others.filter((e) => !ownIds.has(e.id.slice(e.id.indexOf(':') + 1)))
+    for (const e of [...own, ...theirs]) {
       const [a, b] = span(e, zone)
       for (let d = a, i = 0; d <= b && i < 62; d = addDays(d, 1), i++) map.set(d, [...(map.get(d) ?? []), e])
     }
     for (const list of map.values()) list.sort((x, y) => Number(y.allDay) - Number(x.allDay) || x.starts.localeCompare(y.starts))
     return map
-  }, [events, external, zone])
+  }, [events, external, others, showMine, zone])
 
   const newEvent = (day = today, time?: string) => {
     const now = new Date()
@@ -154,7 +283,7 @@ export function CalendarPage() {
     const starts = zonedToDate(day, time ?? `${String(hour).padStart(2, '0')}:00`, zone)
     setDraft({
       id: null,
-      event: { title: '', kind: 'shoot', starts: starts.toISOString(), ends: new Date(starts.getTime() + 3600e3).toISOString(), allDay: false, timezone: zone, location: '', notes: '', projectId: null },
+      event: { title: '', kind: 'shoot', starts: starts.toISOString(), ends: new Date(starts.getTime() + 3600e3).toISOString(), allDay: false, timezone: zone, location: '', notes: '', projectId: null, guests: [] },
     })
   }
 
@@ -163,7 +292,7 @@ export function CalendarPage() {
     else if (view === 'day') setFocus(addDays(focus, n))
     else setMonth(monthOf(addDays(`${month}-15`, n * 30)))
   }
-  const open = (e: Shown) => (e.source ? setViewing(e) : setDraft({ id: e.id, event: e }))
+  const open = (e: Shown) => (e.source || e.mine === false ? setViewing(e) : setDraft({ id: e.id, event: e }))
 
   if (ready && !session)
     return (
@@ -226,6 +355,7 @@ export function CalendarPage() {
               <button className={view === 'month' ? 'on' : ''} onClick={() => setView('month')} title="Month"><CalendarDays size={14} /> <span className="hide-sm">Month</span></button>
               <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')} title="List"><List size={14} /> <span className="hide-sm">List</span></button>
             </div>
+            <PeoplePicker me={profile?.username ?? null} showMine={showMine} setShowMine={setShowMine} known={known} people={people} setPeople={setPeople} color={personColor} />
             <button className="btn primary" onClick={() => newEvent()}><Plus size={16} /> <span className="hide-sm">New event</span></button>
           </div>
         </div>
@@ -325,18 +455,26 @@ export function CalendarPage() {
         <EventDialog
           draft={draft}
           zone={zone}
+          known={known}
           onClose={() => setDraft(null)}
           onSaved={() => (setDraft(null), reload())}
         />
       )}
       {syncOpen && <SyncDialog sources={sources} errors={sourceErrors} onSources={loadSources} onClose={() => setSyncOpen(false)} />}
-      {viewing && <ExternalDialog event={viewing} zone={zone} onClose={() => setViewing(null)} />}
+      {viewing && (
+        <ExternalDialog
+          event={viewing}
+          zone={zone}
+          onClose={() => setViewing(null)}
+          onLeave={viewing.mine === false && !viewing.source ? async () => (await leaveEvent(viewing.id), setViewing(null), reload()) : undefined}
+        />
+      )}
     </div>
   )
 }
 
 /** Create or edit an event. Times are typed in the page's timezone. */
-function EventDialog({ draft, zone, onClose, onSaved }: { draft: Draft; zone: string; onClose: () => void; onSaved: () => void }) {
+function EventDialog({ draft, zone, known, onClose, onSaved }: { draft: Draft; zone: string; known: string[]; onClose: () => void; onSaved: () => void }) {
   const e = draft.event
   const [title, setTitle] = useState(e.title)
   const [kind, setKind] = useState<EventKind>(e.kind)
@@ -348,6 +486,7 @@ function EventDialog({ draft, zone, onClose, onSaved }: { draft: Draft; zone: st
   const [location, setLocation] = useState(e.location)
   const [notes, setNotes] = useState(e.notes)
   const [projectId, setProjectId] = useState(e.projectId ?? '')
+  const [guests, setGuests] = useState<string[]>(e.guests ?? [])
   const [projects, setProjects] = useState<ProjectSummary[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -365,12 +504,12 @@ function EventDialog({ draft, zone, onClose, onSaved }: { draft: Draft; zone: st
     if (!title.trim()) return 'Give the event a name'
     if (allDay) {
       if (endDay < startDay) return 'The end date is before the start'
-      return { title: title.trim(), kind, allDay, starts: `${startDay}T00:00:00Z`, ends: `${endDay}T00:00:00Z`, timezone: zone, location: location.trim(), notes: notes.trim(), projectId: projectId || null }
+      return { title: title.trim(), kind, allDay, starts: `${startDay}T00:00:00Z`, ends: `${endDay}T00:00:00Z`, timezone: zone, location: location.trim(), notes: notes.trim(), projectId: projectId || null, guests }
     }
     const starts = zonedToDate(startDay, startTime, zone)
     const ends = zonedToDate(endDay, endTime, zone)
     if (ends < starts) return 'The end is before the start'
-    return { title: title.trim(), kind, allDay, starts: starts.toISOString(), ends: ends.toISOString(), timezone: zone, location: location.trim(), notes: notes.trim(), projectId: projectId || null }
+    return { title: title.trim(), kind, allDay, starts: starts.toISOString(), ends: ends.toISOString(), timezone: zone, location: location.trim(), notes: notes.trim(), projectId: projectId || null, guests }
   }
 
   const submit = async (ev: FormEvent) => {
@@ -462,6 +601,12 @@ function EventDialog({ draft, zone, onClose, onSaved }: { draft: Draft; zone: st
           <input value={location} onChange={(ev) => setLocation(ev.target.value)} placeholder="Location or call link" maxLength={300} />
         </label>
 
+        <div className="field">
+          <span className="field-label">Guests</span>
+          <GuestPicker guests={guests} setGuests={setGuests} known={known} />
+          {guests.length > 0 && <span className="muted cal-fine">It shows on their Manuscript calendar too.</span>}
+        </div>
+
         <label className="field">
           <span className="field-label">Project</span>
           <select value={projectId} onChange={(ev) => setProjectId(ev.target.value)}>
@@ -538,7 +683,7 @@ function GoogleMark() {
 
 /** Subscribe from Apple or Google Calendar with a private link that stays up to date. */
 /** An event from another calendar: shown, not edited here. */
-function ExternalDialog({ event: e, zone, onClose }: { event: Shown; zone: string; onClose: () => void }) {
+function ExternalDialog({ event: e, zone, onClose, onLeave }: { event: Shown; zone: string; onClose: () => void; onLeave?: () => void }) {
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => ev.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
@@ -553,7 +698,9 @@ function ExternalDialog({ event: e, zone, onClose }: { event: Shown; zone: strin
       <div className="dialog cal-dialog cal-ext" style={{ '--k': e.source?.color } as CSSProperties}>
         <header className="dialog-head">
           <div>
-            <p className="mono-label"><span className="cal-dot" /> {e.source?.name} · read-only</p>
+            <p className="mono-label">
+              {e.source ? <><span className="cal-dot" /> {e.source.name}</> : <><Users size={13} /> From @{e.owner}</>} · read-only
+            </p>
             <h2>{e.title}</h2>
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="Close"><Close /></button>
@@ -561,7 +708,22 @@ function ExternalDialog({ event: e, zone, onClose }: { event: Shown; zone: strin
         <p className="cal-ext-when">{when} <span className="muted">({zoneLabel(zone)})</span></p>
         {e.location && <p className="cal-ext-line"><MapPin size={15} /> {e.location}</p>}
         {e.notes && <p className="cal-ext-notes">{e.notes}</p>}
-        <p className="muted cal-fine">This event comes from {e.source?.name}. Change it there; it updates here within a few minutes.</p>
+        {!e.busy && (e.guests?.length ?? 0) > 0 && (
+          <p className="cal-ext-line"><Users size={15} /> {[e.owner, ...e.guests!].filter(Boolean).map((u) => `@${u}`).join(', ')}</p>
+        )}
+        <p className="muted cal-fine">
+          {e.busy
+            ? `${e.source?.name} is busy then. You only see the details of events you're on.`
+            : e.person || !e.source
+              ? `@${e.owner} made this event. Only they can change it.`
+              : `This event comes from ${e.source.name}. Change it there; it updates here within a few minutes.`}
+        </p>
+        {onLeave && (
+          <footer className="dialog-foot cal-foot">
+            <span className="cal-foot-gap" />
+            <button className="btn danger-text" onClick={() => confirm('Take this event off your calendar?') && onLeave()}>Leave event</button>
+          </footer>
+        )}
       </div>
     </div>
   )

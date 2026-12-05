@@ -63,10 +63,13 @@ Deno.serve(async (req) => {
   // A window wide enough for planning without sending years of history.
   const from = new Date(Date.now() - 180 * 864e5).toISOString()
   const to = new Date(Date.now() + 3 * 365 * 864e5).toISOString()
+  // Your events and the ones other people added you to.
+  const { data: guestOf } = await admin.from('calendar_event_guests').select('event_id').eq('user_id', feed.user_id)
+  const ids = (guestOf ?? []).map((g: { event_id: string }) => g.event_id)
   const { data: rows, error } = await admin
     .from('calendar_events')
     .select('id, title, kind, starts, ends, all_day, location, notes, project_id, created, updated')
-    .eq('owner', feed.user_id)
+    .or(ids.length ? `owner.eq.${feed.user_id},id.in.(${ids.join(',')})` : `owner.eq.${feed.user_id}`)
     .gte('ends', from)
     .lt('starts', to)
     .order('starts')
