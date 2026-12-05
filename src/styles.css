@@ -2267,3 +2267,51 @@ body:has(.viewer) .chat-fab { display: none; }
 @media (max-width: 640px) {
   .cal-source-add { grid-template-columns: 1fr; }
 }
+
+/* Week and day views: an hourly grid where each event is as tall as its time and overlaps sit side by side. */
+.tg { --gut: 52px; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--bg); }
+.tg-head, .tg-allday { display: grid; grid-template-columns: var(--gut) repeat(var(--days), minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
+.tg-gutter { font-size: 11px; color: var(--muted); }
+.tg-allday .tg-gutter { display: flex; align-items: center; justify-content: flex-end; padding-right: 8px; }
+.tg-dayhead { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0; border: 0; border-left: 1px solid var(--line); background: none; color: var(--text); cursor: pointer; }
+.tg-dayhead:hover { background: var(--surface); }
+.tg-dow { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.tg-num { display: grid; place-items: center; min-width: 30px; height: 30px; border-radius: 999px; font-size: 17px; font-weight: 600; }
+.tg-dayhead.today .tg-num { background: var(--accent); color: #fff; }
+.tg-dayhead.today .tg-dow { color: var(--accent); }
+.tg-allday-cell { display: flex; flex-direction: column; gap: 2px; padding: 3px; border-left: 1px solid var(--line); min-width: 0; }
+.tg-allday-chip { display: flex; min-width: 0; padding: 2px 6px; border: 0; border-radius: 5px; background: var(--k, #5f6b7a); color: #fff; font-size: 12px; font-weight: 500; text-align: left; cursor: pointer; }
+.tg-allday-chip.ext { background: color-mix(in srgb, var(--k) 70%, var(--bg)); }
+.tg-scroll { height: min(68vh, 760px); overflow-y: auto; overscroll-behavior: contain; }
+.tg-body { position: relative; display: grid; grid-template-columns: var(--gut) repeat(var(--days), minmax(0, 1fr)); height: calc(var(--hour) * 24); }
+.tg-hours { position: relative; }
+.tg-hours span { position: absolute; right: 8px; transform: translateY(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tg-col {
+  position: relative; border-left: 1px solid var(--line); cursor: copy;
+  background-image: linear-gradient(to bottom, var(--line) 1px, transparent 1px), linear-gradient(to bottom, transparent calc(var(--hour) / 2), color-mix(in srgb, var(--line) 45%, transparent) calc(var(--hour) / 2), color-mix(in srgb, var(--line) 45%, transparent) calc(var(--hour) / 2 + 1px), transparent calc(var(--hour) / 2 + 1px));
+  background-size: 100% var(--hour);
+}
+.tg-col.today { background-color: color-mix(in srgb, var(--accent) 4%, transparent); }
+.tg-event {
+  position: absolute; display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 3px 6px; overflow: hidden;
+  border: 0; border-left: 3px solid var(--k, #5f6b7a); border-radius: 6px;
+  background: color-mix(in srgb, var(--k, #5f6b7a) 16%, var(--bg)); color: var(--text);
+  box-shadow: 0 0 0 1px var(--bg); text-align: left; font-size: 12px; line-height: 1.25; cursor: pointer; z-index: 1;
+}
+.tg-event:hover { background: color-mix(in srgb, var(--k, #5f6b7a) 26%, var(--bg)); z-index: 2; }
+.tg-event.ext { border-left-style: dotted; }
+.tg-event.short { flex-direction: row; align-items: baseline; gap: 6px; padding-top: 1px; padding-bottom: 1px; }
+.tg-event.cont-top { border-top-left-radius: 0; border-top-right-radius: 0; }
+.tg-event.cont-bottom { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.tg-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.tg-event.short .tg-title { -webkit-line-clamp: 1; flex: 0 1 auto; white-space: nowrap; display: block; }
+.tg-time { color: var(--text-2, var(--muted)); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.tg-loc { display: flex; align-items: center; gap: 3px; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tg-now { position: absolute; left: -1px; right: 0; height: 2px; background: #e5484d; z-index: 3; pointer-events: none; }
+.tg-now::before { content: ''; position: absolute; left: -5px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: #e5484d; }
+@media (max-width: 640px) {
+  .tg { --gut: 40px; border-radius: 10px; }
+  .tg-scroll { height: calc(100dvh - 230px); }
+  .tg-event { padding: 2px 4px; font-size: 11px; }
+  .tg-event .tg-time { font-size: 10px; }
+}

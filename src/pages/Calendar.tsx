@@ -2,16 +2,17 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties, type For
 import { Link } from 'react-router-dom'
 import {
   ArrowLeft, CalendarDays, Camera, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Download, Flag, Globe,
-  List, MapPin, Plus, RefreshCw, Trash2, Users, type LucideIcon,
+  Columns3, List, MapPin, Square, Plus, RefreshCw, Trash2, Users, type LucideIcon,
 } from 'lucide-react'
 import { AuthCard } from '../components/AuthCard'
+import { TimeGrid } from '../components/TimeGrid'
 import { Close, Logo, ThemeToggle } from '../components/Icons'
 import { useAuth } from '../lib/auth'
 import {
   addCalendarSource, calendarFeedToken, calendarFeedUrl, deleteCalendarSource, deleteEvent, listCalendarSources, listEvents,
   listExternalEvents, listMyProjects, saveEvent, type CalSource, type CalEvent, type EventInput, type EventKind, type ProjectSummary,
 } from '../lib/supabase'
-import { addDays, allZones, browserZone, clock, dayKey, formatDay, formatTime, monthGrid, monthOf, zonedToDate, zoneLabel } from '../lib/time'
+import { addDays, allZones, weekday, browserZone, clock, dayKey, formatDay, formatTime, monthGrid, monthOf, zonedToDate, zoneLabel } from '../lib/time'
 import { load, save } from '../lib/util'
 
 const KINDS: { id: EventKind; label: string; icon: LucideIcon }[] = [
@@ -36,6 +37,16 @@ type Shown = CalEvent & { source?: CalSource }
 
 const SOURCE_COLORS = ['#0b8043', '#3f51b5', '#d50000', '#f4511e', '#8e24aa', '#039be5', '#616161', '#e67c73']
 
+const VIEWS = ['day', 'week', 'month', 'list'] as const
+type View = (typeof VIEWS)[number]
+
+/** "Dec 7 – 13, 2026", "Dec 29, 2026 – Jan 4, 2027" */
+function rangeLabel(a: string, b: string) {
+  if (a.slice(0, 4) !== b.slice(0, 4)) return `${formatDay(a, { day: 'numeric', month: 'short', year: 'numeric' })} – ${formatDay(b, { day: 'numeric', month: 'short', year: 'numeric' })}`
+  if (a.slice(0, 7) !== b.slice(0, 7)) return `${formatDay(a, { day: 'numeric', month: 'short' })} – ${formatDay(b, { day: 'numeric', month: 'short', year: 'numeric' })}`
+  return `${formatDay(a, { month: 'long' })} ${Number(a.slice(8))} – ${Number(b.slice(8))}, ${a.slice(0, 4)}`
+}
+
 type Draft = { id: string | null; event: EventInput & { projectTitle?: string | null } }
 
 export function CalendarPage() {
@@ -45,8 +56,28 @@ export function CalendarPage() {
     return z && allZones().includes(z) ? z : browserZone()
   })
   const today = dayKey(new Date(), zone)
-  const [month, setMonth] = useState(() => monthOf(today))
-  const [view, setView] = useState<'month' | 'list'>(() => load('calendar:view', window.innerWidth < 640 ? 'list' : 'month'))
+  /** The day the page is looking at; the month, week or day shown is the one around it. */
+  const [focus, setFocus] = useState(today)
+  const month = monthOf(focus)
+  const setMonth = (m: string) => setFocus(m === monthOf(today) ? today : `${m}-01`)
+  const [view, setView] = useState<View>(() => {
+    const v = load<string>('calendar:view', '')
+    return (VIEWS as readonly string[]).includes(v) ? (v as View) : 'week'
+  })
+  const [narrow, setNarrow] = useState(() => window.innerWidth < 640)
+  useEffect(() => {
+    const on = () => setNarrow(window.innerWidth < 640)
+    window.addEventListener('resize', on)
+    return () => window.removeEventListener('resize', on)
+  }, [])
+  /** Days in the week and day views: a Monday-to-Sunday week, three days on phones, or one day. */
+  const days = useMemo(() => {
+    if (view === 'day') return [focus]
+    if (view !== 'week') return []
+    if (narrow) return [focus, addDays(focus, 1), addDays(focus, 2)]
+    const monday = addDays(focus, -((weekday(focus) + 6) % 7))
+    return Array.from({ length: 7 }, (_, i) => addDays(monday, i))
+  }, [view, focus, narrow])
   const [events, setEvents] = useState<CalEvent[] | null>(null)
   const [error, setError] = useState('')
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -65,10 +96,10 @@ export function CalendarPage() {
   const grid = useMemo(() => monthGrid(month), [month])
   // Month view loads the visible grid; the list shows the month and the next two.
   const range = useMemo(() => {
-    const first = view === 'month' ? grid[0] : `${month}-01`
-    const last = view === 'month' ? grid[41] : addDays(`${month}-01`, 92)
+    const first = view === 'month' ? grid[0] : view === 'list' ? `${month}-01` : days[0]
+    const last = view === 'month' ? grid[41] : view === 'list' ? addDays(`${month}-01`, 92) : days[days.length - 1]
     return [zonedToDate(addDays(first, -1), '00:00', zone), zonedToDate(addDays(last, 2), '00:00', zone)] as const
-  }, [grid, month, view, zone])
+  }, [grid, month, view, zone, days])
 
   const reload = useCallback(() => {
     if (!session) return
@@ -117,17 +148,22 @@ export function CalendarPage() {
     return map
   }, [events, external, zone])
 
-  const newEvent = (day = today) => {
+  const newEvent = (day = today, time?: string) => {
     const now = new Date()
     const hour = day === today ? Math.min(22, Number(clock(now, zone).slice(0, 2)) + 1) : 10
-    const starts = zonedToDate(day, `${String(hour).padStart(2, '0')}:00`, zone)
+    const starts = zonedToDate(day, time ?? `${String(hour).padStart(2, '0')}:00`, zone)
     setDraft({
       id: null,
       event: { title: '', kind: 'shoot', starts: starts.toISOString(), ends: new Date(starts.getTime() + 3600e3).toISOString(), allDay: false, timezone: zone, location: '', notes: '', projectId: null },
     })
   }
 
-  const move = (n: number) => setMonth(monthOf(addDays(`${month}-15`, n * 30)))
+  const move = (n: number) => {
+    if (view === 'week') setFocus(addDays(focus, n * (narrow ? 3 : 7)))
+    else if (view === 'day') setFocus(addDays(focus, n))
+    else setMonth(monthOf(addDays(`${month}-15`, n * 30)))
+  }
+  const open = (e: Shown) => (e.source ? setViewing(e) : setDraft({ id: e.id, event: e }))
 
   if (ready && !session)
     return (
@@ -145,6 +181,12 @@ export function CalendarPage() {
     )
 
   const monthLabel = formatDay(`${month}-01`, { month: 'long', year: 'numeric' })
+  const title =
+    view === 'day'
+      ? formatDay(focus, { weekday: 'long', day: 'numeric', month: 'long' })
+      : view === 'week' && days.length
+        ? rangeLabel(days[0], days[days.length - 1])
+        : monthLabel
   const listDays = view === 'list'
     ? [...byDay.keys()].filter((d) => d >= (month === monthOf(today) ? today : `${month}-01`)).sort().slice(0, 120)
     : []
@@ -173,12 +215,14 @@ export function CalendarPage() {
 
       <main className="cal-main">
         <div className="cal-head">
-          <h1 className="cal-title">{monthLabel}</h1>
+          <h1 className="cal-title">{title}</h1>
           <div className="cal-nav">
-            <button className="icon-btn" onClick={() => move(-1)} aria-label="Previous month"><ChevronLeft size={18} /></button>
-            <button className="btn" onClick={() => setMonth(monthOf(today))}>Today</button>
-            <button className="icon-btn" onClick={() => move(1)} aria-label="Next month"><ChevronRight size={18} /></button>
+            <button className="icon-btn" onClick={() => move(-1)} aria-label="Previous"><ChevronLeft size={18} /></button>
+            <button className="btn" onClick={() => setFocus(today)}>Today</button>
+            <button className="icon-btn" onClick={() => move(1)} aria-label="Next"><ChevronRight size={18} /></button>
             <div className="segmented" role="group" aria-label="View">
+              <button className={view === 'day' ? 'on' : ''} onClick={() => setView('day')} title="Day"><Square size={14} /> <span className="hide-sm">Day</span></button>
+              <button className={view === 'week' ? 'on' : ''} onClick={() => setView('week')} title={narrow ? '3 days' : 'Week'}><Columns3 size={14} /> <span className="hide-sm">Week</span></button>
               <button className={view === 'month' ? 'on' : ''} onClick={() => setView('month')} title="Month"><CalendarDays size={14} /> <span className="hide-sm">Month</span></button>
               <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')} title="List"><List size={14} /> <span className="hide-sm">List</span></button>
             </div>
@@ -188,7 +232,17 @@ export function CalendarPage() {
 
         {error && <p className="cal-error">{error}</p>}
 
-        {view === 'month' ? (
+        {view === 'week' || view === 'day' ? (
+          <TimeGrid
+            days={days}
+            today={today}
+            zone={zone}
+            byDay={byDay}
+            onOpen={open}
+            onNew={newEvent}
+            onDay={(d) => (setFocus(d), setView('day'))}
+          />
+        ) : view === 'month' ? (
           <div className="cal-grid" role="grid" aria-label={monthLabel}>
             {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d} className="cal-dow">{d}</div>)}
             {grid.map((d) => {
@@ -197,10 +251,10 @@ export function CalendarPage() {
                 <div
                   key={d}
                   className={`cal-day ${monthOf(d) !== month ? 'other' : ''} ${d === today ? 'today' : ''}`}
-                  onClick={(e) => e.target === e.currentTarget && (list.length && window.innerWidth < 640 ? (setView('list'), setMonth(monthOf(d))) : newEvent(d))}
+                  onClick={(e) => e.target === e.currentTarget && (list.length && narrow ? (setFocus(d), setView('day')) : newEvent(d))}
                   role="gridcell"
                 >
-                  <button className="cal-date" onClick={() => (list.length && window.innerWidth < 640 ? (setView('list'), setMonth(monthOf(d))) : newEvent(d))} aria-label={`Add an event on ${formatDay(d, { dateStyle: 'full' })}`}>
+                  <button className="cal-date" onClick={() => (list.length && narrow ? (setFocus(d), setView('day')) : newEvent(d))} aria-label={`Add an event on ${formatDay(d, { dateStyle: 'full' })}`}>
                     {Number(d.slice(8))}
                   </button>
                   {list.slice(0, 3).map((e) => (
@@ -208,7 +262,7 @@ export function CalendarPage() {
                       key={e.id}
                       className={`cal-chip k-${e.kind} ${e.allDay ? 'all' : ''} ${e.source ? 'ext' : ''}`}
                       style={e.source ? ({ '--k': e.source.color } as CSSProperties) : undefined}
-                      onClick={() => (e.source ? setViewing(e) : setDraft({ id: e.id, event: e }))}
+                      onClick={() => open(e)}
                       title={e.source ? `${e.title} · ${e.source.name}` : e.title}
                     >
                       {!e.allDay && span(e, zone)[0] === d && <span className="cal-chip-time">{formatTime(new Date(e.starts), zone)}</span>}
@@ -216,7 +270,7 @@ export function CalendarPage() {
                     </button>
                   ))}
                   {list.length > 3 && (
-                    <button className="cal-more" onClick={() => (setView('list'), setMonth(monthOf(d)))}>+{list.length - 3} more</button>
+                    <button className="cal-more" onClick={() => (setFocus(d), setView('day'))}>+{list.length - 3} more</button>
                   )}
                 </div>
               )
@@ -245,7 +299,7 @@ export function CalendarPage() {
                       key={e.id}
                       className={`cal-row k-${e.kind} ${e.source ? 'ext' : ''}`}
                       style={e.source ? ({ '--k': e.source.color } as CSSProperties) : undefined}
-                      onClick={() => (e.source ? setViewing(e) : setDraft({ id: e.id, event: e }))}
+                      onClick={() => open(e)}
                     >
                       <span className="cal-row-time">
                         {e.allDay ? 'All day' : `${formatTime(new Date(e.starts), zone)} – ${formatTime(new Date(e.ends), zone)}`}
