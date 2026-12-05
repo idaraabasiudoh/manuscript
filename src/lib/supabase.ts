@@ -545,3 +545,18 @@ export async function listExternalEvents(from: Date, to: Date): Promise<{ events
   if (!res.ok) throw new Error(data.error ?? 'Other calendars couldn’t be loaded')
   return data
 }
+
+// ---- Notifications ------------------------------------------------------------
+
+export type Notice = {
+  id: string
+  kind: 'event_guest'
+  created: string
+  read: boolean
+  actor: string | null
+  event: { id: string; title: string; starts: string; allDay: boolean } | null
+}
+export const listNotifications = () => rpc<Notice[]>('list_notifications', {})
+export const markNotificationsRead = () => rpc<void>('mark_notifications_read', {})
+/** Usernames matching what was typed (2+ characters), people you work with first. */
+export const searchUsers = (q: string) => rpc<string[]>('search_users', { p_query: q })

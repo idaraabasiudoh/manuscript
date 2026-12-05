@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
+import { NotificationBell } from '../components/Notifications'
 import {
   ArrowLeft, CalendarDays, Camera, Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Download, Flag, Globe,
   ChevronDown, Columns3, List, MapPin, Square, Plus, RefreshCw, Trash2, UserPlus, Users, X, type LucideIcon,
@@ -9,7 +10,7 @@ import { TimeGrid } from '../components/TimeGrid'
 import { Close, Logo, ThemeToggle } from '../components/Icons'
 import { useAuth } from '../lib/auth'
 import {
-  addCalendarSource, calendarPeople, leaveEvent, listPeopleEvents, calendarFeedToken, calendarFeedUrl, deleteCalendarSource, deleteEvent, listCalendarSources, listEvents,
+  addCalendarSource, calendarPeople, leaveEvent, listPeopleEvents, searchUsers, calendarFeedToken, calendarFeedUrl, deleteCalendarSource, deleteEvent, listCalendarSources, listEvents,
   listExternalEvents, listMyProjects, saveEvent, type CalSource, type CalEvent, type EventInput, type EventKind, type ProjectSummary,
 } from '../lib/supabase'
 import { addDays, allZones, weekday, browserZone, clock, dayKey, formatDay, formatTime, monthGrid, monthOf, zonedToDate, zoneLabel } from '../lib/time'
@@ -54,7 +55,10 @@ function PeoplePicker({ me, showMine, setShowMine, known, people, setPeople, col
   }, [open])
   const picked = people.filter((u) => known.includes(u))
   const toggle = (u: string) => setPeople(people.includes(u) ? people.filter((x) => x !== u) : [...people, u])
-  const list = known.filter((u) => u.toLowerCase().includes(q.toLowerCase().replace(/^@/, '')))
+  const needle = q.trim().toLowerCase().replace(/^@/, '')
+  const found = useUserSearch(needle)
+  // People you work with, then (when searching) anyone else whose username matches, plus whoever is already picked.
+  const list = [...new Set([...people, ...known, ...found])].filter((u) => !needle || u.toLowerCase().includes(needle))
   return (
     <div className="cal-people" ref={box}>
       <button className={`btn ${picked.length ? 'on' : ''}`} onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Show other people's calendars">
@@ -71,22 +75,40 @@ function PeoplePicker({ me, showMine, setShowMine, known, people, setPeople, col
             <span className="cal-people-swatch" style={{ background: 'var(--accent)' }} />
             <span className="truncate">Me{me ? ` (@${me})` : ''}</span>
           </label>
-          {known.length > 6 && <input className="cal-people-search" value={q} onChange={(ev) => setQ(ev.target.value)} placeholder="Find someone" autoFocus />}
+          <input className="cal-people-search" value={q} onChange={(ev) => setQ(ev.target.value)} placeholder="Search people by @username" autoFocus aria-label="Search people" />
           <div className="cal-people-list">
             {list.map((u) => (
               <label key={u} className="cal-people-row">
                 <input type="checkbox" checked={people.includes(u)} onChange={() => toggle(u)} />
                 <span className="cal-people-swatch" style={{ background: people.includes(u) ? color(u) : 'var(--line-strong)' }} />
                 <span className="truncate">@{u}</span>
+                {!known.includes(u) && <span className="cal-people-note">not shared</span>}
               </label>
             ))}
+            {needle.length >= 2 && list.length === 0 && <p className="muted cal-fine">No one called @{needle}</p>}
           </div>
-          {known.length === 0 && <p className="muted cal-fine">People you share a project or an event with show up here.</p>}
+          {known.length === 0 && !needle && <p className="muted cal-fine">Search for someone, or people you share a project or an event with show up here.</p>}
+          {people.some((u) => !known.includes(u)) && <p className="muted cal-fine">“Not shared” means you don't work together yet: add them to an event or project to see their calendar.</p>}
           {picked.length > 0 && <p className="muted cal-fine">You see their events as Busy, with details only for events you're on.</p>}
         </div>
       )}
     </div>
   )
+}
+
+/** Usernames matching `q` (2+ characters), fetched as you type. */
+function useUserSearch(q: string) {
+  const [found, setFound] = useState<string[]>([])
+  useEffect(() => {
+    if (q.length < 2) return setFound([])
+    let stale = false
+    const t = setTimeout(() => searchUsers(q).then((r) => !stale && setFound(r), () => {}), 200)
+    return () => {
+      stale = true
+      clearTimeout(t)
+    }
+  }, [q])
+  return found
 }
 
 /** Add Manuscript users to an event by @username. */
@@ -97,7 +119,9 @@ function GuestPicker({ guests, setGuests, known }: { guests: string[]; setGuests
     if (u && !guests.some((g) => g.toLowerCase() === u)) setGuests([...guests, u])
     setQ('')
   }
-  const matches = q.trim() ? known.filter((u) => u.toLowerCase().includes(q.trim().replace(/^@/, '').toLowerCase()) && !guests.includes(u)).slice(0, 6) : []
+  const needle = q.trim().replace(/^@/, '').toLowerCase()
+  const found = useUserSearch(needle)
+  const matches = needle ? [...new Set([...known, ...found])].filter((u) => u.toLowerCase().includes(needle) && !guests.includes(u)).slice(0, 6) : []
   return (
     <div className="cal-guests">
       {guests.map((g) => (
@@ -148,10 +172,14 @@ export function CalendarPage() {
   })
   const today = dayKey(new Date(), zone)
   /** The day the page is looking at; the month, week or day shown is the one around it. */
-  const [focus, setFocus] = useState(today)
+  // Opened from a notification: show that event's day and open it.
+  const [params, setParams] = useSearchParams()
+  const linked = useRef({ id: params.get('event'), at: params.get('at') })
+  const [focus, setFocus] = useState(() => (linked.current.at && !isNaN(Date.parse(linked.current.at)) ? dayKey(new Date(linked.current.at), zone) : today))
   const month = monthOf(focus)
   const setMonth = (m: string) => setFocus(m === monthOf(today) ? today : `${m}-01`)
   const [view, setView] = useState<View>(() => {
+    if (linked.current.id) return 'day'
     const v = load<string>('calendar:view', '')
     return (VIEWS as readonly string[]).includes(v) ? (v as View) : 'week'
   })
@@ -211,6 +239,14 @@ export function CalendarPage() {
     )
   }, [range, session])
   useEffect(reload, [reload])
+  useEffect(() => {
+    const id = linked.current.id
+    if (!id || !events) return
+    linked.current.id = null
+    setParams({}, { replace: true })
+    const e = events.find((x) => x.id === id)
+    if (e) setViewing(e)
+  }, [events, setParams])
 
   const loadSources = useCallback(() => {
     if (session) listCalendarSources().then(setSources, () => {})
@@ -338,6 +374,7 @@ export function CalendarPage() {
             <span className="cal-zone-off">{zoneLabel(zone)}</span>
           </label>
           <button className="btn" onClick={() => setSyncOpen(true)}><RefreshCw size={15} /> <span className="hide-sm">Sync</span></button>
+          <NotificationBell />
           <ThemeToggle />
         </div>
       </header>

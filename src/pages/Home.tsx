@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { CalendarDays } from 'lucide-react'
 import { AuthCard } from '../components/AuthCard'
 import { ArrowRight, KindIcon, Logo, ThemeToggle } from '../components/Icons'
+import { NotificationBell } from '../components/Notifications'
 import { ProjectList } from '../components/ProjectList'
 import { useAuth } from '../lib/auth'
 import { NAME_RE, toName } from '../lib/util'
@@ -30,6 +31,7 @@ export function HomePage() {
       <header className="home-top">
         <Logo />
         <div className="home-top-end">
+          {session && profile?.username && <NotificationBell />}
           {session && profile?.username && (
             <Link to="/calendar" className="icon-btn" title="Calendar" aria-label="Calendar">
               <CalendarDays size={18} strokeWidth={1.8} />
